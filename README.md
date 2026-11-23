@@ -3,8 +3,49 @@
 Roll a tiny snowball down a snowy mountain. It grows with every patch of snow and every
 pinecone it scoops up, and at the bottom it becomes your snowman. How big can you build it?
 
-A first-party game for [KidtopiaPlay](https://kidtopiaplay.com). The design is in
-[docs/DESIGN.md](docs/DESIGN.md). Work in progress.
+A first-party game for [KidtopiaPlay](https://kidtopiaplay.com), ages 5–10. The approved
+design is [docs/DESIGN.md](docs/DESIGN.md).
+
+## How it plays
+
+- The snowball rolls downhill by itself. **← → / A D**, or press and hold on the side of the
+  screen you want to go to, steers it. Gamepad: left stick or d-pad.
+- **Sparkly powder** grows it fast, the **groomed track** down the middle grows it slowly, and
+  **ice** not at all. Anything up to half the ball's size sticks to it; bigger things are
+  bumps that cost a little snow. Four size steps (Snowball, Big Ball, Boulder, Giant) turn
+  logs, then fence posts and saplings, from bumps into pickups.
+- Five **snowman kit** pieces hide on every course: carrot, sticks, scarf, a hat (one of four
+  styles) and buttons. There is no game over: every run ends in the meadow, where the
+  snowball becomes a snowman wearing what you found, beside the last six you built.
+- **P / Esc** pause, **M** mute. Settings: sound, music, less motion, Gentle mode.
+
+Eight languages (en, es, de, pt, fr, no, ko, zh), chosen from the site's
+`localStorage['kidtopia:lang']`, then the browser. The play screen has no words.
+
+## Commands
+
+```bash
+npm ci
+npm run dev        # http://localhost:5197 — also /demo.html (renderer demo: ?t=20, ?view=snowman, ?view=gallery)
+npm test           # Vitest: sim, course, bots on 200 courses, i18n, save, audio
+npm run build      # tsc + vite build + license / zero-asset / no-URL / byte-budget gates
+npm run smoke      # after a build: plays dist/ headlessly with keys and touch, in the site's iframe sandbox
+```
+
+## Layout
+
+```
+src/sim/      deterministic simulation (no DOM, no Three.js): ball, run, course generator, bots
+src/data/     the chunk library the course is built from (the authored opening is INTRO)
+src/render/   Three.js renderer: terrain, forest, things, ball, snowman, effects, camera
+src/ui/       DOM overlays and input; src/main.ts is the fixed-step game loop
+src/audio/    Web Audio synthesis; src/i18n/ eight strings tables; src/save/ localStorage
+```
+
+Zero asset files: every mesh is built from Three.js primitives, every icon is inline SVG,
+every sound is synthesized. Nothing is fetched from the network.
+
+## License
 
 PolyForm Noncommercial 1.0.0; see [LICENSE.md](LICENSE.md) and
 [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md).
