@@ -245,20 +245,20 @@ and Han, so no web font is loaded.
   reads the course by. A 4× CPU-throttled headless FPS harness is built first.
 - **Invariants:** `base: './'`; no network calls (the vendor scan greps `dist/`, with Three.js's
   inert error URLs on its documented allowlist); `localStorage` only, one versioned key
-  `snowball-roll:save` (`{ v, best, meadow, muted, music, reducedMotion, gentle }`, with a
+  `snowballroll:save` (`{ v, best, meadow, muted, music, reducedMotion, gentle }`, with a
   field-by-field fallback that keeps `best` whenever it parses); no routing; the existing
   `/play/[id]` sandbox is enough (WebGL, Web Audio and gamepad, no pointer lock or fullscreen
   API); a `check-licenses.mjs` like Zoomway's (free dependencies, no asset files, no external
   URLs, the byte budget).
 - **Byte budget:** ≤ 1.5 MiB, enforced by the build. Expect about 700 KB, mostly Three.js.
-- **Repo:** canonical `~/Repos/snowball-roll` → `github.com/aurelioochoa/snowball-roll` (public),
+- **Repo:** canonical `~/Repos/snowballroll` → `github.com/aurelioochoa/snowballroll` (public),
   PolyForm Noncommercial with a commercial-license note like Zoomway's, copied to
-  `games/snowball-roll/` with an `UPSTREAM.json`, built by `vendor_snowball_roll()` in
-  `scripts/vendors/friend-games.sh`, listed in `FIRST_PARTY`, with `public/g/snowball-roll/`
+  `games/snowballroll/` with an `UPSTREAM.json`, built by `vendor_snowballroll()` in
+  `scripts/vendors/friend-games.sh`, listed in `FIRST_PARTY`, with `public/g/snowballroll/`
   gitignored.
 - **Tests.** The key ones are about **size outcomes**, run by bots on the real sim:
-  - **Idle bot** (no input) on 200 seeds: reaches the meadow every time, in 60–100 s, and builds a
-    snowman of at least 1.8 m.
+  - **Idle bot** (no input) on 200 seeds: reaches the meadow every time, in 50–85 s (60–100 s
+    before the 2026-11-23 speed-up, see §16), and builds a snowman of at least 1.8 m.
   - **Greedy bot** (steers for the best powder and pickups it can reach) on 200 seeds: at least
     5 m, and an all-seeing planner reaches 8 m or more on most seeds, so the size steps are all
     reachable and the target has headroom.
@@ -291,8 +291,8 @@ and Han, so no web font is loaded.
   won't grow there." (2) "Pick up lots of small things early. The sooner you're big, the sooner
   logs and sleds stick to you instead of bumping you." (3) "Big snowballs turn slowly, so start
   steering early."
-- **genres.json:** an `arcade/snowball-roll` pick. The arcade intro names its games, so it needs a
-  sentence for Snowball Roll, in all eight languages.
+- **genres.json:** an `arcade/snowballroll` pick. The arcade intro is left as it is, as it was for
+  Hedgehop, Zoomway, Spindrop and Flingdom: the pick is what names the game on the genre page.
 
 ## 14. Out of scope
 
@@ -308,8 +308,9 @@ and Han, so no web font is loaded.
 ## 15. Open questions
 
 1. **The name.** The November batch uses one coined word (Hedgehop, Zoomway, Spindrop). "Snowball
-   Roll" says exactly what it is, which is good for a 5-year-old and for search. Keep it, or
-   prefer a coined word? The id would follow it (`snowball-roll` today).
+   Roll" says exactly what it is, which is good for a 5-year-old and for search. **Decided
+   2026-11-23:** the player-facing name stays "Snowball Roll"; the project id, repo and site id
+   are `snowballroll` (no spaces, no dashes).
 2. **No failure state** (§8). I recommend it: the run always ends in a snowman and the score is
    its size. The alternative, a melting meter that ends the run early, adds tension for older kids
    and a bad ending for younger ones. Please confirm.
@@ -347,3 +348,49 @@ fallback (§12).
 settings) caps speed at 9 m/s and makes steering respond 30 % faster at every size, for kids with
 slower timing or motor control. It shares the normal biggest snowman, because there is no failure
 to make it unfair. No move needs holding a key down for long, rapid tapping or precise timing.
+
+## 16. Revision after the owner's playtest (2026-11-23)
+
+The owner played the first build and asked for four things: make it more self-explanatory, a bit
+faster, better sound and music, and more particles and sound effects.
+
+- **Faster (§7a).** Downhill speed 8.5 → 17 m/s (was 7 → 14), minimum 3.5 m/s, Gentle capped at
+  10.5 m/s. Sideways speed (6 → 4.3 m/s) and response (0.133 → 0.36 s, from 0.15 → 0.4) rose
+  with it, so the same lines stay reachable. Growth is per metre, so the size targets did not move; a run now takes
+  50–85 s and the first size step comes at 8–13.5 s (bots.test.ts). The camera widens a little
+  at speed.
+- **Self-explanatory.** The start screen now has a how-to card: four pictures with one short line
+  each (snow grows you, blue rings can be scooped, five kit pieces in gold rings, the snowball
+  becomes a snowman), how to steer for keys or touch, and a big "Let's roll!" button; any key or
+  a tap anywhere still starts. On the slope, a **blue ring** lies under everything the ball can
+  scoop up right now and a **gold ring** under each kit piece, so when the ball grows a step the
+  logs, then the posts, light up: "bigger means you can pick up more" is now visible. Kit pieces
+  turn, bob and give off rising sparkles. Two chevrons coach steering until the kid has steered
+  for half a second. The HUD has a size gauge (four balls for the four steps, a bar to the next,
+  and the snowman's height so far), and toasts name each size step, each kit piece (the hat by its
+  style) and each part of the course. This amends §11: the play screen shows those names, but
+  every one has an icon and the game still plays with every string blanked.
+- **Particles.** A shader-drawn particle pool (soft flakes, four-point glints, confetti), recycled
+  through a ring cursor: snow spray behind the ball (more on powder, glints on ice, a spray to the
+  outside on hard turns), puffs and glints on pickups, a star fountain for kit pieces, tumbling
+  snow chunks on bumps, a ring of light and confetti on size steps, splashes on landing and on the
+  banks, falling snow around the camera, twinkling powder glitter, puffs as the snowman assembles,
+  and confetti fountains when it is done (more for a new best).
+- **Sound and music (§9).** A 16-bar tune at 116 BPM on FM glockenspiel bells, triangle bass,
+  warm pads, sleigh-bell shaker and jingles, through a generated reverb and a compressor, still on
+  C major pentatonic only. It gains a soft kick at Big Ball, a snap at Boulder and a sparkle
+  arpeggio at Giant, and ducks under the finish. New and reworked effects: a start whump, a
+  pitched *pok* (and a big *ka-POK* for things that used to be bumps), a magic run for kit pieces,
+  a *pomf* bump, a rising chime run for size steps, a slide-whistle *wheee* on take-off, landing
+  thuds, bank swishes, a chime for each new part of the course, a sound for every step of the
+  snowman assembly, a fanfare for a new best and button clicks. The rolling crunch pulses once per
+  turn of the ball, a low rumble grows with a big ball and wind rises with speed.
+- **Menus by keyboard (§10), found in the accessibility pass.** ArrowDown in the pause menu stuck
+  on Settings, because it tried to focus a button inside the closed settings panel; it now skips
+  buttons that are not shown and wraps. The settings toggles were buttons reading only "On" or
+  "Off"; each is now a switch named by its row ("Gentle mode, switch, off"), and opening the
+  settings puts focus on the first one, Back returns it to Settings. The results card's gear
+  opened the settings inside the hidden pause menu, so it did nothing visible; the one settings
+  panel now opens in whichever card asked for it, and Escape closes it there. Cards taller than
+  the screen scroll instead of clipping, and the kit strip and gauge hide behind the pause menu.
+  The smoke test walks all of this with keys and failed on the old menu code.

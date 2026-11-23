@@ -40,4 +40,10 @@ export const es: Table = {
   newBest: '¡Tu muñeco de nieve más grande!',
   contextLost: 'Toca para construir la montaña otra vez',
   steerHint: 'Gira a izquierda y derecha',
+  howGrow: 'Rueda por la nieve para crecer',
+  howGrab: 'Rueda sobre los anillos azules para recoger cosas',
+  howKit: 'Busca las 5 piezas del muñeco en los anillos dorados',
+  howSnowman: '¡Al final, tu bola se convierte en un muñeco de nieve!',
+  play: '¡A rodar!',
+  steerHintTouch: 'Mantén pulsado a la izquierda o a la derecha para girar',
 };

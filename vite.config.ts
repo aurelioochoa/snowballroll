@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite';
 
-// base: './' is load-bearing: the bundle runs unmodified under /g/snowball-roll/ on the site
+// base: './' is load-bearing: the bundle runs unmodified under /g/snowballroll/ on the site
 // and at the root in dev (design §12).
 export default defineConfig({
   base: './',

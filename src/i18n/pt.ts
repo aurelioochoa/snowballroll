@@ -40,4 +40,10 @@ export const pt: Table = {
   newBest: 'Seu maior boneco de neve!',
   contextLost: 'Toque para montar a montanha de novo',
   steerHint: 'Vire à esquerda e à direita',
+  howGrow: 'Role pela neve para crescer',
+  howGrab: 'Role sobre os anéis azuis para pegar coisas',
+  howKit: 'Encontre as 5 peças do boneco nos anéis dourados',
+  howSnowman: 'Lá embaixo, sua bola vira um boneco de neve!',
+  play: 'Vamos rolar!',
+  steerHintTouch: 'Segure o lado esquerdo ou direito para virar',
 };

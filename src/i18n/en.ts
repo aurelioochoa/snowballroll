@@ -40,6 +40,12 @@ export const en = {
   newBest: 'Your biggest snowman!',
   contextLost: 'Tap to build the mountain again',
   steerHint: 'Steer left and right',
+  howGrow: 'Roll through the snow to grow',
+  howGrab: 'Roll over blue rings to scoop things up',
+  howKit: 'Find the 5 snowman pieces in gold rings',
+  howSnowman: 'At the bottom, your snowball becomes a snowman!',
+  play: "Let's roll!",
+  steerHintTouch: 'Hold the left or right side to steer',
 } as const;
 
 export type StringKey = keyof typeof en;

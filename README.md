@@ -8,19 +8,21 @@ design is [docs/DESIGN.md](docs/DESIGN.md).
 
 ## How it plays
 
+- The start screen shows how to play in four pictures; any key, a tap or **Let's roll!** starts.
 - The snowball rolls downhill by itself. **← → / A D**, or press and hold on the side of the
   screen you want to go to, steers it. Gamepad: left stick or d-pad.
 - **Sparkly powder** grows it fast, the **groomed track** down the middle grows it slowly, and
   **ice** not at all. Anything up to half the ball's size sticks to it; bigger things are
   bumps that cost a little snow. Four size steps (Snowball, Big Ball, Boulder, Giant) turn
-  logs, then fence posts and saplings, from bumps into pickups.
-- Five **snowman kit** pieces hide on every course: carrot, sticks, scarf, a hat (one of four
+  logs, then fence posts and saplings, from bumps into pickups. A **blue ring** marks everything
+  the ball can scoop up right now, and the HUD gauge shows the size step and the snowman's height.
+- Five **snowman kit** pieces (in **gold rings**, with rising sparkles) hide on every course: carrot, sticks, scarf, a hat (one of four
   styles) and buttons. There is no game over: every run ends in the meadow, where the
   snowball becomes a snowman wearing what you found, beside the last six you built.
 - **P / Esc** pause, **M** mute. Settings: sound, music, less motion, Gentle mode.
 
 Eight languages (en, es, de, pt, fr, no, ko, zh), chosen from the site's
-`localStorage['kidtopia:lang']`, then the browser. The play screen has no words.
+`localStorage['kidtopia:lang']`, then the browser. The play screen names size steps, kit pieces and course parts in short toasts, each with an icon; it still plays with every string blanked (`?blank=1`).
 
 ## Commands
 

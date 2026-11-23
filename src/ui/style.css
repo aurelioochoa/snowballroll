@@ -21,31 +21,127 @@ button svg { width: 24px; height: 24px; }
 #ui { position: fixed; inset: 0; pointer-events: none; }
 #ui > * { pointer-events: auto; }
 
-/* Title */
-.title-panel {
-  position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
-  padding: 10px 22px; font-size: 22px; font-weight: 700;
+/* Start screen: title pill at the top, the how-to card low down so the ball stays in view. */
+.start-screen {
+  position: absolute; inset: 0; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  padding: 16px 12px 18px;
+  background: linear-gradient(to bottom, rgba(10,40,80,0) 55%, rgba(10,40,80,0.18));
 }
+.title-panel {
+  padding: 10px 26px; font-size: 26px; font-weight: 800; letter-spacing: 0.01em;
+  animation: drop-in 0.5s cubic-bezier(.2,1.4,.4,1) both;
+}
+.howto {
+  width: min(96vw, 760px); padding: 14px 16px 16px;
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  background: rgba(255,255,255,0.62);
+}
+.howto-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; width: 100%; }
+.howto-tile {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center;
+  animation: rise-in 0.45s ease-out both;
+}
+.howto-pic { width: 76px; height: 48px; display: flex; align-items: center; justify-content: center;
+  background: rgba(255,255,255,0.75); border-radius: 14px; box-shadow: inset 0 0 0 1px rgba(122,167,214,0.35); }
+.howto-pic svg { width: 64px; height: 40px; }
+.howto-cap { font-size: 14px; line-height: 1.2; font-weight: 600; }
+.howto-steer { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; opacity: 0.9; }
+.steer-pic svg { width: 72px; height: 30px; display: block; }
+.play-btn {
+  min-width: 220px; min-height: 60px; padding: 0 28px; gap: 10px;
+  font-size: 22px; border-radius: 30px;
+  background: linear-gradient(#4f8bff, #1f5fe8); box-shadow: 0 6px 18px rgba(31,95,232,0.45), inset 0 1px 0 rgba(255,255,255,0.5);
+  animation: breathe 1.6s ease-in-out infinite;
+}
+.play-btn svg { width: 26px; height: 26px; }
+@keyframes breathe { 0%,100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+@keyframes drop-in { from { transform: translateY(-30px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes rise-in { from { transform: translateY(14px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (pointer: coarse) { .steer-keys { display: none; } }
+@media (pointer: fine) { .steer-touch { display: none; } }
+@media (max-width: 620px) {
+  .howto-grid { grid-template-columns: repeat(2, 1fr); }
+  .howto-cap { font-size: 13px; }
+}
+@media (max-height: 520px) {
+  .start-screen { padding: 8px 10px; }
+  .title-panel { font-size: 20px; padding: 6px 18px; }
+  .howto { padding: 8px 10px 10px; gap: 6px; }
+  .howto-grid { grid-template-columns: repeat(4, 1fr); }
+  .howto-pic { width: 58px; height: 36px; }
+  .howto-pic svg { width: 50px; height: 31px; }
+  .howto-cap { font-size: 11px; }
+  .howto-steer { display: none; }
+  .play-btn { min-height: 46px; font-size: 18px; }
+}
+
+/* Steering coach: two big chevrons either side of the ball; the one being steered lights up. */
 .chevrons {
-  position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%);
-  display: flex; gap: 24px; align-items: center;
+  position: absolute; bottom: 16%; left: 50%; transform: translateX(-50%);
+  width: min(70vw, 460px); display: flex; justify-content: space-between; pointer-events: none !important;
 }
 .chevron {
-  width: 56px; height: 56px; border-radius: 50%;
-  background: rgba(255,255,255,0.45); backdrop-filter: blur(8px);
-  display: flex; align-items: center; justify-content: center;
-  animation: pulse 1.4s ease-in-out infinite;
+  width: 64px; height: 64px; border-radius: 50%;
+  background: rgba(255,255,255,0.55); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  display: flex; align-items: center; justify-content: center; color: #0b3d66;
+  box-shadow: 0 4px 14px rgba(30,60,120,0.2);
 }
-.chevron svg { width: 28px; height: 28px; }
-@keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.12); } }
-.keycap { font-size: 11px; opacity: 0.7; margin-top: 2px; }
+.chevron-left { animation: nudge-l 1.1s ease-in-out infinite; }
+.chevron-right { animation: nudge-r 1.1s ease-in-out infinite; }
+.chevron svg { width: 32px; height: 32px; }
+.steer-l .chevron-left, .steer-r .chevron-right { background: #2a6bff; color: #fff; animation: none; transform: scale(1.12); }
+@keyframes nudge-l { 0%,100% { transform: translateX(0); } 50% { transform: translateX(-10px); } }
+@keyframes nudge-r { 0%,100% { transform: translateX(0); } 50% { transform: translateX(10px); } }
+
+/* Toasts */
+.toast {
+  position: absolute; top: 24%; left: 50%; transform: translate(-50%, 0);
+  display: flex; align-items: center; gap: 10px; padding: 10px 22px;
+  font-size: 26px; font-weight: 800; color: #0b3d66; white-space: nowrap;
+  background: rgba(255,255,255,0.82); border-radius: 30px;
+  box-shadow: 0 8px 28px rgba(30,60,120,0.25); pointer-events: none !important;
+}
+.toast.show { animation: toast-pop 1.7s ease-out both; }
+.toast-step { background: linear-gradient(#fffbe6, #ffe9a8); border: 2px solid #ffc21a; }
+.toast-kit { border: 2px solid #ffc21a; }
+.toast-icon svg { width: 34px; height: 34px; display: block; }
+@keyframes toast-pop {
+  0% { transform: translate(-50%, 10px) scale(0.5); opacity: 0; }
+  12% { transform: translate(-50%, 0) scale(1.12); opacity: 1; }
+  20% { transform: translate(-50%, 0) scale(1); }
+  80% { opacity: 1; }
+  100% { transform: translate(-50%, -16px) scale(1); opacity: 0; }
+}
+.area-toast {
+  position: absolute; top: 118px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px; padding: 6px 16px;
+  font-size: 16px; font-weight: 700; color: #0b3d66; white-space: nowrap;
+  background: rgba(255,255,255,0.6); border-radius: 20px; pointer-events: none !important;
+}
+.area-toast.show { animation: area-in 2.2s ease-out both; }
+.area-toast .toast-icon svg { width: 18px; height: 18px; }
+@keyframes area-in { 0% { opacity: 0; transform: translate(-50%, -8px); } 12%, 80% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; } }
 
 /* HUD */
 .hud {
   position: absolute; top: 12px; left: 12px; right: 12px;
   display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
 }
-.hud .kit-strip { flex: 1; display: flex; justify-content: center; gap: 8px; }
+.hud-middle { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.hud.under-menu .hud-middle { visibility: hidden; }
+.hud .kit-strip { display: flex; justify-content: center; gap: 8px; }
+.gauge {
+  display: flex; align-items: center; gap: 8px; padding: 4px 12px; border-radius: 16px;
+  background: rgba(255,255,255,0.55); color: #0b3d66; font-weight: 800; font-size: 15px;
+}
+.gauge-pips { display: flex; align-items: center; gap: 4px; }
+.gauge-pip { border-radius: 50%; border: 2px solid rgba(11,61,102,0.3); background: rgba(255,255,255,0.5); transition: background 0.3s, border-color 0.3s, transform 0.3s; }
+.gauge-pip.done { background: #9cc8ff; border-color: #2a6bff; }
+.gauge-pip.now { background: #2a6bff; border-color: #2a6bff; transform: scale(1.15); }
+.gauge-bar { width: 90px; height: 10px; border-radius: 5px; background: rgba(11,61,102,0.15); overflow: hidden; }
+.gauge-fill { width: 100%; height: 100%; background: linear-gradient(90deg, #6fb3ff, #2a6bff); transform-origin: left; transform: scaleX(0); transition: transform 0.15s linear; }
+.gauge-height { min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
 .kit-slot {
   width: 40px; height: 40px; border-radius: 10px;
   border: 2px dashed rgba(11,61,102,0.35);
@@ -70,7 +166,11 @@ button svg { width: 24px; height: 24px; }
   width: min(92vw, 420px);
   padding: 24px;
   display: flex; flex-direction: column; gap: 12px; align-items: stretch;
+  /* With the settings open a card can be taller than a landscape phone: scroll, never clip
+     (focus() scrolls the focused switch into view). */
+  max-height: calc(100% - 16px); overflow-y: auto; overscroll-behavior: contain;
 }
+.panel-card > * { flex-shrink: 0; }
 .panel-card h2 { margin: 0 0 4px; font-size: 20px; text-align: center; }
 .row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
 .btn-primary { background: rgba(42,107,255,0.85); color: #fff; font-weight: 700; }
@@ -88,12 +188,6 @@ button svg { width: 24px; height: 24px; }
 .flag { font-size: 28px; text-align: center; }
 .hidden { display: none !important; }
 
-@media (pointer: coarse) {
-  .keycap { display: none; }
-}
-@media (pointer: fine) {
-  .thumb-icon { display: none; }
-}
 /* The results card stands beside the snowman, never on it (§8): right edge in landscape,
    bottom in portrait. */
 .overlay.results-overlay { justify-content: flex-end; align-items: center; padding: 0 4vw; background: none; }
@@ -106,4 +200,7 @@ button svg { width: 24px; height: 24px; }
 @media (max-aspect-ratio: 1/1) {
   .results-overlay .scale-svg { max-height: 64px; }
   .results-overlay .panel-card > * { margin-top: 2px; margin-bottom: 2px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .play-btn, .chevron-left, .chevron-right, .howto-tile, .title-panel { animation: none; }
 }

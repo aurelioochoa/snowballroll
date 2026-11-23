@@ -3,8 +3,8 @@ import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferG
 import type { Course, RunState, BallState, RunEvent, SnowmanRecord, KitSet, HatStyle, ThingKind, Surface, Phase, Attached, PlacedThing } from '../sim/types.js';
 import { KIT_PIECES } from '../sim/types.js';
 import { groundHeight, surfaceAt, stretchAt } from '../sim/course-query.js';
-import { THINGS, THING_KINDS } from '../sim/things.js';
-import { SINK_RATIO, MAX_ATTACHED, SNOWMAN_BODY_RATIO, SNOWMAN_HEAD_RATIO } from '../sim/constants.js';
+import { THINGS, THING_KINDS, canScoop } from '../sim/things.js';
+import { SINK_RATIO, MAX_ATTACHED, SNOWMAN_BODY_RATIO, SNOWMAN_HEAD_RATIO, START_SPEED, MAX_SPEED } from '../sim/constants.js';
 import { makeThingKit } from './thing-geometries.js';
 import type { ThingKit } from './thing-geometries.js';
 import { Terrain } from './terrain.js';
@@ -51,6 +51,21 @@ const _shadowPos = new THREE.Vector3();
 const _shadowQuat = new THREE.Quaternion();
 const _shadowScale = new THREE.Vector3();
 const _xAxis = new THREE.Vector3(1, 0, 0);
+const _ringPos = new THREE.Vector3();
+const _ringQuat = new THREE.Quaternion();
+const _ringScale = new THREE.Vector3();
+const RING_BLUE = new THREE.Color(0x1f9dff);
+const RING_GOLD = new THREE.Color(0xffb800);
+const MAX_RINGS = 160;
+
+/** What the snowman assembly just did this frame, for sound and sparkle. */
+export type AssemblyCue = 'body' | 'head' | 'face' | 'carrot' | 'sticks' | 'scarf' | 'hat' | 'done';
+/** Assembly progress at which each cue fires (snowman.ts: pops, and the kit pieces landing). */
+const CUES: readonly { at: number; cue: AssemblyCue }[] = [
+  { at: 0.06, cue: 'body' }, { at: 0.31, cue: 'head' }, { at: 0.52, cue: 'face' },
+  { at: 0.87, cue: 'carrot' }, { at: 1.0, cue: 'sticks' }, { at: 1.13, cue: 'scarf' },
+  { at: 1.25, cue: 'hat' }, { at: 1.35, cue: 'done' },
+];
 
 export interface Flight {
   thingId: number;
@@ -124,6 +139,20 @@ export class Renderer {
   private readonly _flightMatched = new Set<string>();
   private _flights: Flight[] = [];
 
+  /** Assembly cues crossed during the last render() call. Read by the game loop. */
+  readonly cues: AssemblyCue[] = [];
+  private _lastProgress = 0;
+  private _time = 0;
+  private _fovKick = 0;
+  /** The field of view solved at resize; play only adds the speed kick on top of it. */
+  private _baseFov = 60;
+  private _kitIds: number[] = [];
+  private _rings: THREE.InstancedMesh;
+  private _ringMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  });
+
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
@@ -145,7 +174,20 @@ export class Renderer {
     this.scene.add(this.sun.target);
 
     this.effects = new Effects();
-    this.scene.add(this.effects.sparkles, this.effects.planes);
+    this.effects.setFog(FOG_NEAR, FOG_FAR);
+    this.scene.add(this.effects.glitter, this.effects.sparkles, this.effects.planes, this.effects.snowfall);
+
+    // Rings on the snow under everything the ball can scoop up right now (blue) and under the
+    // kit pieces (gold): "roll into the circles" needs no words, and when the ball grows a
+    // size step the logs, then the posts, light up too.
+    const ringGeo = new THREE.RingGeometry(0.74, 1, 32);
+    ringGeo.rotateX(-Math.PI / 2);
+    this._rings = new THREE.InstancedMesh(ringGeo, this._ringMat, MAX_RINGS);
+    this._rings.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_RINGS * 3), 3);
+    this._rings.frustumCulled = false;
+    this._rings.count = 0;
+    this._rings.renderOrder = 2;
+    this.scene.add(this._rings);
 
     const shadowGeo = new THREE.CircleGeometry(0.5, 12);
     shadowGeo.rotateX(-Math.PI / 2);
@@ -189,7 +231,10 @@ export class Renderer {
 
   get tier(): number { return this._tier; }
 
-  setReducedMotion(on: boolean): void { this._reducedMotion = on; }
+  setReducedMotion(on: boolean): void {
+    this._reducedMotion = on;
+    this.effects.setReducedMotion(on);
+  }
 
   resize(width: number, height: number, devicePixelRatio: number): void {
     const pr = Math.min(devicePixelRatio, 1.5) * (TIER_SCALE[this._tier] as number);
@@ -197,6 +242,7 @@ export class Renderer {
     this.renderer.setSize(width, height);
     this.camera.aspect = width / height;
     this._solveFov(DIST_MAX, width / height);
+    this._baseFov = this.camera.fov;
     this.camera.updateProjectionMatrix();
   }
 
@@ -268,6 +314,11 @@ export class Renderer {
     this.scene.add(this._shadows);
 
     this.effects.spawnAmbient(course);
+    this._kitIds = [];
+    for (let i = 0; i < course.things.length; i++) {
+      if (THINGS[course.things[i]!.kind].family === 'kit') this._kitIds.push(i);
+    }
+    this._lastProgress = 0;
     this._snowman = new SnowmanDrawer(this.scene, course.hatStyle);
     this._snowClock = 0;
     this._snowSkip = false;
@@ -315,7 +366,11 @@ export class Renderer {
           for (let i = 0; i < run.attached.length; i++) {
             if (run.attached[i]!.kind === kind && !this._flightMatched.has(`${kind}:${i}`)) { match = i; break; }
           }
-          if (match < 0) break;
+          if (match < 0) {
+            const gy0 = groundHeight(course, t.s, t.x);
+            this.effects.pickup(t.x, gy0 + THINGS[kind].size, -t.s, THINGS[kind].size);
+            break;
+          }
           this._flightMatched.add(`${kind}:${match}`);
           const a = run.attached[match]!;
           const kit = this._thingKit.get(kind)!;
@@ -324,18 +379,20 @@ export class Renderer {
           const yawQ = new THREE.Quaternion().setFromAxisAngle(Y, t.rot);
           const slopeQ = kit.worldYaw ? yawQ.multiply(eulerQ) : eulerQ.multiply(yawQ);
           this._flights.push({ thingId: e.thingId, kind, match, from, slopeQ, t: 0, dur: FLIGHT_DURATION, attached: a });
+          this.effects.pickup(from.x, from.y + THINGS[kind].size, from.z, THINGS[kind].size);
           break;
         }
         case 'kit': {
           const t = course.things[e.thingId]!;
           const y = groundHeight(course, t.s, t.x) + THINGS[t.kind].size;
-          this.effects.spawnBurst(t.x, y + 0.3, -t.s, 14);
+          this.effects.kit(t.x, y + 0.2, -t.s, 0.8 + run.ball.radius * 1.5);
           break;
         }
         case 'bump': {
           const t = course.things[e.thingId]!;
-          const y = groundHeight(course, t.s, t.x) + THINGS[t.kind].size;
-          this.effects.spawnChunks(t.x, y + 0.3, -t.s, 12);
+          const size = THINGS[t.kind].size;
+          const y = groundHeight(course, t.s, t.x) + Math.min(size, 1);
+          this.effects.bump(t.x, y + 0.2, -t.s, Math.min(size, 1.2));
           if (!this._reducedMotion) {
             this._nudge.set((Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.6);
           }
@@ -343,18 +400,31 @@ export class Renderer {
         }
         case 'step': {
           const gy = groundHeight(course, run.ball.s, run.ball.x);
-          this.effects.spawnRing(run.ball.x, gy + run.ball.radius * 0.6, -run.ball.s, 0.7, 16);
+          this.effects.step(run.ball.x, gy + run.ball.radius * 0.2, -run.ball.s, run.ball.radius);
           this._stepEase = 1.35;
           break;
         }
-        case 'takeoff':
-        case 'land': {
+        case 'takeoff': {
           const gy = groundHeight(course, run.ball.s, run.ball.x);
-          this.effects.spawnPuff(run.ball.x, gy + 0.15, -run.ball.s, 8);
+          this.effects.takeoff(run.ball.x, gy, -run.ball.s, run.ball.radius);
           break;
         }
-        case 'start':
-        case 'bank':
+        case 'land': {
+          const gy = groundHeight(course, run.ball.s, run.ball.x);
+          this.effects.land(run.ball.x, gy, -run.ball.s, run.ball.radius);
+          if (!this._reducedMotion) this._nudge.set(0, -0.12 - run.ball.radius * 0.1, 0);
+          break;
+        }
+        case 'bank': {
+          const gy = groundHeight(course, run.ball.s, run.ball.x);
+          this.effects.bank(run.ball.x, gy, -run.ball.s, e.side, run.ball.radius);
+          break;
+        }
+        case 'start': {
+          const gy = groundHeight(course, run.ball.s, run.ball.x);
+          this.effects.takeoff(run.ball.x, gy, -run.ball.s, 0.3);
+          break;
+        }
         case 'stretch':
         case 'finish':
         case 'stopped':
@@ -366,8 +436,9 @@ export class Renderer {
   render(run: RunState, prev: BallState, alpha: number, dt: number): void {
     const course = this._course!;
     dt = Math.min(dt, 0.1);
+    this._time += dt;
+    this.cues.length = 0;
 
-    this.effects.update(dt);
     this._terrain!.setIceSheen(dt, this._reducedMotion);
 
     this._nudge.multiplyScalar(Math.pow(0.04, dt));
@@ -405,6 +476,20 @@ export class Renderer {
     else this._trailN = 0;
     this._drawTrail(radius);
 
+    // ---- snow spray, scoop rings, kit beacons ----
+    if (run.phase === 'rolling' && !run.ball.airborne && dt > 0) {
+      this.effects.trail(x, gy, -s, radius, run.ball.vs, run.ball.vx, surfaceAt(course, s, x), dt);
+    }
+    this._updateRings(run, s, radius);
+    if (run.phase === 'rolling' || run.phase === 'ready') {
+      const scale = 1 + radius * 2.2;
+      for (const id of this._kitIds) {
+        const t = course.things[id]!;
+        if (run.taken[id] === 1 || t.s < s - 2 || t.s > s + 90) continue;
+        this.effects.beacon(t.x, groundHeight(course, t.s, t.x) + THINGS[t.kind].size * 2, -t.s, scale, dt);
+      }
+    }
+
     // ---- snowman ----
     if (run.phase === 'done') {
       this._snowClock += dt;
@@ -416,6 +501,10 @@ export class Renderer {
 
     // ---- camera ----
     this._updateCamera(run, s, x, by, radius, dt);
+
+    const pixelScale = this.renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2));
+    const camDist = THREE.MathUtils.clamp(radius * DIST_PER_RADIUS, DIST_MIN, DIST_MAX);
+    this.effects.update(dt, this._time, this.camera.position, pixelScale, THREE.MathUtils.clamp(camDist / 7, 0.8, 4.5));
 
     this.renderer.render(this.scene, this.camera);
   }
@@ -478,12 +567,16 @@ export class Renderer {
   private _thingMatrix(kind: ThingKind, kit: ThingKit, t: PlacedThing, gy: number): void {
     const size = THINGS[kind].size;
     const eulerQ = kit.eulerQ!;
+    // Kit pieces turn slowly and bob, so they read as "special" from far up the slope.
+    const isKit = THINGS[kind].family === 'kit';
+    const yaw = isKit && !this._reducedMotion ? t.rot + this._time * 1.6 : t.rot;
     if (kit.worldYaw) {
-      _q.copy(_qA.setFromAxisAngle(Y, t.rot)).multiply(eulerQ);
+      _q.copy(_qA.setFromAxisAngle(Y, yaw)).multiply(eulerQ);
     } else {
-      _q.copy(eulerQ).multiply(_qA.setFromAxisAngle(Y, t.rot));
+      _q.copy(eulerQ).multiply(_qA.setFromAxisAngle(Y, yaw));
     }
-    _v.set(t.x, gy + kit.restY * size, -t.s);
+    const bob = isKit && !this._reducedMotion ? size * (0.6 + 0.4 * Math.sin(this._time * 3 + t.s)) : 0;
+    _v.set(t.x, gy + kit.restY * size + bob, -t.s);
     _scaleV.set(kit.scale3[0] * size, kit.scale3[1] * size, kit.scale3[2] * size);
     _m.compose(_v, _q, _scaleV);
   }
@@ -598,15 +691,20 @@ export class Renderer {
       this._nudge.set(0, 0, 0);
       this.camera.position.copy(this._camPos).add(this._nudge);
       this.camera.lookAt(frameTarget);
-      this._solveFov(snowH * 2.6, this.camera.aspect);
+      this.camera.fov = this._baseFov;
     } else {
       const desired = _v1.set(target.x, target.y + height, target.z + dist);
       if (this._snapCamera || this._camPos.distanceTo(desired) > 20) { this._camPos.copy(desired); this._snapCamera = false; }
       else this._camPos.lerpVectors(this._camPos, desired, 1 - Math.pow(0.08, dt));
       this.camera.position.copy(this._camPos).add(this._nudge);
       this.camera.lookAt(target);
-      this._solveFov(dist, this.camera.aspect);
+      // A little wider at speed, so going fast feels fast.
+      const kick = this._reducedMotion || run.phase !== 'rolling' ? 0
+        : THREE.MathUtils.clamp((run.ball.vs - START_SPEED * 0.7) / (MAX_SPEED - START_SPEED * 0.7), 0, 1);
+      this._fovKick += (kick - this._fovKick) * (1 - Math.pow(0.1, dt));
+      this.camera.fov = Math.min(88, this._baseFov * (1 + 0.12 * this._fovKick));
     }
+    this.camera.updateProjectionMatrix();
   }
 
   private _updateSnowman(run: RunState, s: number, x: number, gy: number, air: number, radius: number): void {
@@ -620,7 +718,77 @@ export class Renderer {
       earlier: this._snowEarlier, progress, done: true,
     };
     this._snowman.update(frame);
+    this._assemblyCues(run, progress, x, baseY, -s, radius);
     this._snowDone = progress >= ASSEMBLY_END;
+  }
+
+  private _assemblyCues(run: RunState, progress: number, x: number, baseY: number, z: number, r: number): void {
+    const from = this._lastProgress;
+    this._lastProgress = progress;
+    if (progress <= from) return;
+    const midR = r * SNOWMAN_BODY_RATIO;
+    const headR = r * SNOWMAN_HEAD_RATIO;
+    const midY = baseY + r * 0.92 + midR;
+    const headY = midY + midR * 0.92 + headR;
+    for (const { at, cue } of CUES) {
+      if (!(from < at && progress >= at)) continue;
+      if ((cue === 'carrot' || cue === 'sticks' || cue === 'scarf' || cue === 'hat') && !run.kit[cue]) continue;
+      this.cues.push(cue);
+      if (cue === 'body') this.effects.assemblyPuff(x, midY - midR, z, midR, false);
+      else if (cue === 'head') this.effects.assemblyPuff(x, headY - headR, z, headR, false);
+      else if (cue === 'done') this.effects.celebrate(x, baseY - r, z, 2 * r * (1 + SNOWMAN_BODY_RATIO + SNOWMAN_HEAD_RATIO), false);
+      else this.effects.assemblyPuff(x, cue === 'sticks' ? midY : headY, z, headR, true);
+    }
+  }
+
+  /** A bigger confetti show for a new best. */
+  celebrateBest(run: RunState): void {
+    const course = this._course!;
+    const r = run.ball.radius;
+    const y = groundHeight(course, run.ball.s, run.ball.x);
+    this.effects.celebrate(run.ball.x, y, -run.ball.s, 2 * r * (1 + SNOWMAN_BODY_RATIO + SNOWMAN_HEAD_RATIO), true);
+  }
+
+  private _updateRings(run: RunState, s: number, radius: number): void {
+    const course = this._course!;
+    const things = course.things;
+    const mesh = this._rings;
+    let n = 0;
+    if (run.phase !== 'done') {
+      // things are sorted by s: binary-search the first one just behind the ball.
+      let lo = 0;
+      let hi = things.length;
+      const from = s - 0.5;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (things[mid]!.s < from) lo = mid + 1;
+        else hi = mid;
+      }
+      const to = s + 26 + radius * 26;
+      for (let i = lo; i < things.length && n < MAX_RINGS; i++) {
+        const t = things[i]!;
+        if (t.s > to) break;
+        if (run.taken[i] === 1) continue;
+        const spec = THINGS[t.kind];
+        const isKit = spec.family === 'kit';
+        if (!isKit && !canScoop(radius, t.kind)) continue;
+        const gy = groundHeight(course, t.s, t.x);
+        const drop = groundHeight(course, t.s - 0.5, t.x) - groundHeight(course, t.s + 0.5, t.x);
+        const pulse = this._reducedMotion ? 1 : 1 + 0.1 * Math.sin(this._time * 5 + i * 1.7);
+        const r = (spec.size * (isKit ? 3.4 : spec.family === 'small' ? 1.8 : 2.2) + 0.1) * pulse;
+        _ringPos.set(t.x, gy + 0.04, -t.s);
+        _ringQuat.setFromAxisAngle(_xAxis, -Math.atan(drop));
+        _ringScale.set(r, 1, r);
+        _m.compose(_ringPos, _ringQuat, _ringScale);
+        mesh.setMatrixAt(n, _m);
+        mesh.setColorAt(n, isKit ? RING_GOLD : RING_BLUE);
+        n++;
+      }
+    }
+    mesh.count = n;
+    mesh.visible = n > 0;
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
 
   /**

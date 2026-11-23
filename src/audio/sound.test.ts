@@ -59,6 +59,11 @@ describe('sound engine (no AudioContext)', () => {
     expect(() => s.setRoll(5, 0.5, 'powder', true)).not.toThrow();
     expect(() => s.setRoll(0, 0.1, 'ice', false)).not.toThrow();
     expect(() => s.finish()).not.toThrow();
+    expect(() => s.setIntensity(3)).not.toThrow();
+    for (const cue of ['body', 'head', 'face', 'carrot', 'sticks', 'scarf', 'hat', 'done'] as const) {
+      expect(() => s.assembly(cue)).not.toThrow();
+    }
+    expect(() => s.ui('start')).not.toThrow();
     expect(() => s.ui('tap')).not.toThrow();
     expect(() => s.ui('back')).not.toThrow();
     expect(() => s.ui('best')).not.toThrow();
@@ -80,7 +85,7 @@ describe('pure helpers', () => {
 describe('music', () => {
   it('stays on the pentatonic scale, so it never clashes with the pickup notes', () => {
     for (const note of MELODY) {
-      if (note === 0) continue;
+      if (note === null) continue;
       expect(PENTATONIC_SEMITONES).toContain(((note % 12) + 12) % 12);
     }
     for (const root of BASS) expect(PENTATONIC_SEMITONES).toContain(((root % 12) + 12) % 12);

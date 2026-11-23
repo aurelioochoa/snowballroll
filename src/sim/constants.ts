@@ -36,21 +36,24 @@ export const GROWTH_PACKED_FACTOR = 0.07;
 /** A pickup adds PICKUP_VOLUME_FACTOR × thing.volume to the ball. */
 export const PICKUP_VOLUME_FACTOR = 1;
 
-/** Downhill speed: START_SPEED for a new ball, rising with radius to MAX_SPEED (§7a). */
-export const START_SPEED = 7;
-export const MAX_SPEED = 14;
+/** Downhill speed: START_SPEED for a new ball, rising with radius to MAX_SPEED (§7a).
+ *  Raised about 20 % on 2026-11-23 after the owner's playtest ("a bit faster"); the
+ *  sideways speeds and response times below rose with it so the same lines stay reachable. */
+export const START_SPEED = 8.5;
+export const MAX_SPEED = 17;
 /** Radius at which the speed reaches MAX_SPEED. */
 export const MAX_SPEED_RADIUS = 1.6;
 /** Downhill speed never falls below this (§8, no stuck states). */
-export const MIN_SPEED = 3;
+export const MIN_SPEED = 3.5;
 /** How fast the downhill speed approaches its target, in 1/s. */
-export const SPEED_EASE = 1.5;
+export const SPEED_EASE = 1.8;
 
 /** Sideways: top speed and response time for a Snowball and for a Giant (§7a). */
-export const LATERAL_SPEED_SMALL = 5;
-export const LATERAL_SPEED_GIANT = 3.5;
-export const RESPONSE_SMALL = 0.15;
-export const RESPONSE_GIANT = 0.4;
+export const LATERAL_SPEED_SMALL = 6;
+export const LATERAL_SPEED_GIANT = 4.3;
+/** 8 / 60 s: a whole number of sim steps, so one response time is exactly 8 steps. */
+export const RESPONSE_SMALL = 8 / 60;
+export const RESPONSE_GIANT = 0.36;
 
 // --- Contact --------------------------------------------------------------------------
 /** Bumps use a hitbox this fraction of the touching distance (hit boxes smaller than they look). */
@@ -81,7 +84,7 @@ export const MAX_ATTACHED = 64;
 export const SINK_RATIO = 2.2;
 
 // --- Gentle (§D) ----------------------------------------------------------------------
-export const GENTLE_MAX_SPEED = 9;
+export const GENTLE_MAX_SPEED = 10.5;
 /** Gentle multiplies the response time by this (30 % faster response). */
 export const GENTLE_RESPONSE_FACTOR = 0.7;
 

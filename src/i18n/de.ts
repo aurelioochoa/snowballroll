@@ -40,4 +40,10 @@ export const de: Table = {
   newBest: 'Dein größter Schneemann!',
   contextLost: 'Tippen, um den Berg neu zu bauen',
   steerHint: 'Nach links und rechts lenken',
+  howGrow: 'Roll durch den Schnee, um zu wachsen',
+  howGrab: 'Roll über blaue Ringe, um Sachen aufzusammeln',
+  howKit: 'Finde die 5 Schneemann-Teile in den goldenen Ringen',
+  howSnowman: 'Unten wird dein Schneeball zum Schneemann!',
+  play: 'Los geht’s!',
+  steerHintTouch: 'Halte links oder rechts gedrückt, um zu lenken',
 };

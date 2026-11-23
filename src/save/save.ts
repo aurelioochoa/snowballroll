@@ -1,4 +1,4 @@
-// The save (§12): one versioned key, `snowball-roll:save`, read field by field so that
+// The save (§12): one versioned key, `snowballroll:save`, read field by field so that
 // anything broken falls back on its own and a valid `best` survives whenever it can be read.
 // Storage can be missing or throw (a sandboxed frame, a full quota): the game then plays on
 // without remembering. A save from a newer version keeps its unknown fields on write.
@@ -6,7 +6,7 @@
 import { HAT_STYLES, KIT_PIECES, type HatStyle, type KitSet, type SnowmanRecord } from '../sim/types.js';
 import { MEADOW_SIZE } from '../sim/constants.js';
 
-export const SAVE_KEY = 'snowball-roll:save';
+export const SAVE_KEY = 'snowballroll:save';
 
 export interface Save {
   v: 1;

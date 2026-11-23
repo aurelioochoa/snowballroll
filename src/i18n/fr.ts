@@ -40,4 +40,10 @@ export const fr: Table = {
   newBest: 'Ton plus grand bonhomme !',
   contextLost: 'Touche pour reconstruire la montagne',
   steerHint: 'Tourne à gauche et à droite',
+  howGrow: 'Roule dans la neige pour grossir',
+  howGrab: 'Roule sur les anneaux bleus pour ramasser des objets',
+  howKit: 'Trouve les 5 pièces du bonhomme dans les anneaux dorés',
+  howSnowman: 'En bas, ta boule devient un bonhomme de neige !',
+  play: 'C’est parti !',
+  steerHintTouch: 'Appuie à gauche ou à droite pour tourner',
 };

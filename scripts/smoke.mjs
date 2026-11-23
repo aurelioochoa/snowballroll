@@ -37,6 +37,13 @@ function watch(page, tag) {
   });
 }
 
+/** The focused element's accessible name, with `:switch` for a settings switch. */
+const focusName = (page) => page.evaluate(() => {
+  const a = document.activeElement;
+  const lb = a?.getAttribute('aria-labelledby');
+  if (lb) return `${document.getElementById(lb)?.textContent ?? ''}:${a.getAttribute('role')}`;
+  return (a?.getAttribute('aria-label') || a?.textContent || '').trim();
+});
 const state = (frame) => frame.evaluate(() => {
   const g = window.__snowball;
   if (!g) return null;
@@ -102,6 +109,22 @@ try {
     await until(async () => (await state(page))?.paused === false, 2000, 'resumed');
     console.log('[desktop] pause/resume OK');
 
+    // The pause menu with arrows alone: ArrowDown wraps (it once stuck on Settings, trying to
+    // focus a button inside the closed settings panel), and Settings puts focus on a named switch.
+    await page.keyboard.press('KeyP');
+    await until(async () => (await state(page))?.paused === true, 2000, 'paused again');
+    const first = await focusName(page);
+    const walk = [];
+    for (let i = 0; i < 3; i++) { await page.keyboard.press('ArrowDown'); walk.push(await focusName(page)); }
+    if (walk[2] !== first) fail(`pause menu ArrowDown does not wrap: ${first} → ${walk.join(' → ')}`);
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Enter');
+    const sw = await focusName(page);
+    if (!/:switch$/.test(sw) || sw.startsWith(':')) fail(`Settings did not focus a named switch (${sw})`);
+    await page.keyboard.press('Escape');
+    await until(async () => (await state(page))?.paused === false, 2000, 'resumed from settings');
+    console.log(`[desktop] menu keys OK (${[first, ...walk].join(' → ')}; then ${sw})`);
+
     // speed run to results
     await context.close();
   }
@@ -124,6 +147,19 @@ try {
       // sample via toDataURL not available for webgl? use screenshot already; do simple check via bounding
       return true;
     });
+    // The results card's gear opens the settings in the card itself (it once opened them inside
+    // the hidden pause menu, out of sight), and Escape closes them again.
+    const again = await focusName(page);
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    const shown = await page.evaluate(() => [...document.querySelectorAll('.results-overlay [role=switch]')]
+      .filter((b) => b.getClientRects().length > 0).length);
+    if (shown !== 4) fail(`results gear showed ${shown} switches, expected 4`);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ArrowRight');
+    if ((await focusName(page)) !== again) fail(`focus did not come back to ${again}`);
+    console.log(`[speed] results settings OK (${shown} switches)`);
+
     // Enter starts new run rolling within 0.5s
     const t0 = Date.now();
     await page.keyboard.press('Enter');

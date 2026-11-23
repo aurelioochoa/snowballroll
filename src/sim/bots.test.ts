@@ -35,12 +35,14 @@ describe('size targets (§12), 200 courses', () => {
     const heights = idleRuns.map((r) => r.height);
     for (const run of idleRuns) {
       expect(run.finished).toBe(true);
-      expect(run.time).toBeGreaterThanOrEqual(60);
-      expect(run.time).toBeLessThanOrEqual(100);
+      // The pace rose ~20 % on 2026-11-23 (owner playtest), so the §12 windows of 60–100 s
+      // and 10–16 s scale by the same factor. Sizes are per metre, so they do not move.
+      expect(run.time).toBeGreaterThanOrEqual(50);
+      expect(run.time).toBeLessThanOrEqual(85);
       expect(run.bumps).toBeGreaterThanOrEqual(1);
       expect(run.firstStep).not.toBeNull();
-      expect(run.firstStep!).toBeGreaterThanOrEqual(10);
-      expect(run.firstStep!).toBeLessThanOrEqual(16);
+      expect(run.firstStep!).toBeGreaterThanOrEqual(8);
+      expect(run.firstStep!).toBeLessThanOrEqual(13.5);
     }
     expect(Math.min(...heights)).toBeGreaterThanOrEqual(1.8);
     expect(quantile(heights, 0.5)).toBeGreaterThanOrEqual(1.9);

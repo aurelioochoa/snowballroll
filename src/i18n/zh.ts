@@ -40,4 +40,10 @@ export const zh: Table = {
   newBest: '你最大的雪人！',
   contextLost: '点击重建雪山',
   steerHint: '左右转向',
+  howGrow: '在雪地上滚动，雪球就会变大',
+  howGrab: '滚过蓝色圆圈，就能捡起东西',
+  howKit: '找到金色圆圈里的 5 个雪人部件',
+  howSnowman: '到了山脚，雪球就会变成雪人！',
+  play: '开始滚吧！',
+  steerHintTouch: '按住屏幕左边或右边来转向',
 };

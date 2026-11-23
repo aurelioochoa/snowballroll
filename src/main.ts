@@ -37,7 +37,9 @@ resize();
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', resize);
 
-let course = generateCourse(freshSeed());
+// `?seed=N` fixes the first course (the site's screenshot pose uses it); every later run is fresh.
+const seedParam = Number(params.get('seed'));
+let course = generateCourse(Number.isInteger(seedParam) && seedParam > 0 ? seedParam : freshSeed());
 let run = createRun(course, { gentle: save.gentle });
 renderer.setCourse(course, save.meadow);
 
@@ -60,6 +62,10 @@ let hasStarted = false;
 let resultsShown = false;
 let resultsVisible = false;
 let firstInputDone = false;
+// Steering coach: up from the start until the kid has steered for half a second (or 10 s pass).
+let coachSteered = 0;
+let coachDone = false;
+let runClock = 0;
 
 let accumulator = 0;
 let lastTime = performance.now();
@@ -93,6 +99,11 @@ const ui = new Ui(document.getElementById('app') as HTMLElement, save, {
   onContextRebuild: () => {
     renderer.rebuild();
   },
+  onStart: () => {
+    ui.callbacks.onFirstInput();
+    startIfNeeded();
+  },
+  onTap: () => sound.ui('tap'),
 });
 
 // initial UI state
@@ -111,6 +122,10 @@ function newRun(immediate = false): void {
   paused = false;
   resultsShown = false;
   resultsVisible = false;
+  runClock = 0;
+  sound.setIntensity(0);
+  ui.hideToasts();
+  ui.showCoach(false);
   ui.updateKit(run.kit);
   if (immediate) {
     startRun(run);
@@ -138,6 +153,7 @@ function startIfNeeded(): void {
   startRun(run);
   ui.showTitle(false);
   ui.showHud(true);
+  if (!coachDone) ui.showCoach(true);
 }
 
 function togglePause(): void {
@@ -302,29 +318,48 @@ function frame(now: number): void {
   let steps = 0;
   while (accumulator >= STEP && steps < maxSteps && !paused) {
     copyBall(prevBall, run.ball);
-    stepRun(run, { steer: currentSteer() }, STEP);
+    const steerNow = currentSteer();
+    stepRun(run, { steer: steerNow }, STEP);
     steps++;
     accumulator -= STEP;
     renderer.handle(run.events, run);
     sound.handle(run.events);
 
-    // kit pop detection
+    let popped = -1;
     for (const ev of run.events) {
       if (ev.type === 'kit') {
-        const idx = KIT_PIECES.indexOf(ev.piece as any);
-        ui.updateKit(run.kit, idx);
+        popped = KIT_PIECES.indexOf(ev.piece);
+        ui.toast('kit', 0, ev.piece, course.hatStyle);
+      } else if (ev.type === 'step') {
+        ui.toast('step', ev.step);
+        sound.setIntensity(ev.step);
+      } else if (ev.type === 'stretch') {
+        ui.area(ev.stretch);
       }
     }
-    if (!run.events.some((e) => e.type === 'kit')) {
-      // still update kit state (no pop)
+    ui.updateKit(run.kit, popped >= 0 ? popped : undefined);
+
+    if (run.phase === 'rolling') {
+      runClock += STEP;
+      if (!coachDone) {
+        if (Math.abs(steerNow) > 0.3) coachSteered += STEP;
+        if (coachSteered > 0.5 || runClock > 10) {
+          coachDone = true;
+          ui.showCoach(false);
+        } else {
+          ui.showCoach(true, steerNow);
+        }
+      }
     }
-    ui.updateKit(run.kit);
   }
+  if (hasStarted && run.phase !== 'done') ui.updateSize(run.ball.radius, run.sizeStep);
 
   // if paused, keep prevBall in sync? leave.
 
   const alpha = paused ? 0 : (accumulator / STEP);
   renderer.render(run, prevBall, alpha, Math.min(dt, 0.1));
+  for (const cue of renderer.cues) sound.assembly(cue);
+  if (run.phase === 'done') ui.showCoach(false);
   const surface = surfaceAt(course, run.ball.s, run.ball.x);
   sound.setRoll(run.ball.vs, run.ball.radius, surface, run.phase === 'rolling' && !run.ball.airborne && !paused);
 
@@ -340,7 +375,10 @@ function frame(now: number): void {
     const { save: newSave, newBest } = recordSnowman(save, record);
     save = newSave;
     writeSave(save);
-    if (newBest) sound.ui('best');
+    if (newBest) {
+      sound.ui('best');
+      renderer.celebrateBest(run);
+    }
     ui.updateSave(save);
     ui.updateMute(save.muted);
     ui.showResults(true, result, newBest);

@@ -40,4 +40,10 @@ export const no: Table = {
   newBest: 'Din største snømann!',
   contextLost: 'Trykk for å bygge fjellet igjen',
   steerHint: 'Styr til venstre og høyre',
+  howGrow: 'Rull gjennom snøen for å vokse',
+  howGrab: 'Rull over blå ringer for å plukke opp ting',
+  howKit: 'Finn de 5 snømann-delene i de gylne ringene',
+  howSnowman: 'Nederst blir snøballen din til en snømann!',
+  play: 'Rull i vei!',
+  steerHintTouch: 'Hold inne venstre eller høyre side for å styre',
 };

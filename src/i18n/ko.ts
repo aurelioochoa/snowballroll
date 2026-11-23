@@ -40,4 +40,10 @@ export const ko: Table = {
   newBest: '가장 큰 눈사람!',
   contextLost: '탭해서 산을 다시 만들기',
   steerHint: '왼쪽 오른쪽으로 움직여요',
+  howGrow: '눈 위를 굴러서 커져요',
+  howGrab: '파란 고리 위로 굴러서 물건을 주워요',
+  howKit: '금색 고리 속 눈사람 조각 5개를 찾아요',
+  howSnowman: '아래에 도착하면 눈덩이가 눈사람이 돼요!',
+  play: '굴러가자!',
+  steerHintTouch: '왼쪽이나 오른쪽을 누르고 있으면 방향을 바꿔요',
 };
