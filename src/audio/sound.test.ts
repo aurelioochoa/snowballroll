@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+import { PENTATONIC_SEMITONES, createSound, pickupFrequency } from './sound.js';
+
+describe('pickupFrequency', () => {
+  it('rises with streak within an octave', () => {
+    for (let i = 0; i < 8; i++) {
+      expect(pickupFrequency(i + 1)).toBeGreaterThan(pickupFrequency(i));
+    }
+  });
+
+  it('stays pentatonic (finite positive)', () => {
+    for (let i = 0; i < 20; i++) {
+      const f = pickupFrequency(i);
+      expect(Number.isFinite(f)).toBe(true);
+      expect(f).toBeGreaterThan(0);
+    }
+  });
+
+  it('wraps after two octaves (period 10)', () => {
+    for (let i = 0; i < 10; i++) {
+      expect(pickupFrequency(i + 10)).toBe(pickupFrequency(i));
+    }
+  });
+
+  it('handles negative streaks', () => {
+    expect(Number.isFinite(pickupFrequency(-1))).toBe(true);
+  });
+});
+
+describe('sound engine (no AudioContext)', () => {
+  it('createSound() is safe', () => {
+    expect(() => createSound()).not.toThrow();
+  });
+
+  it('every method is a safe no-op', () => {
+    const s = createSound();
+    const events = [
+      { type: 'start' as const },
+      { type: 'pickup' as const, thingId: 1, kind: 'pinecone' as const },
+      { type: 'kit' as const, thingId: 2, piece: 'carrot' as const },
+      { type: 'bump' as const, thingId: 3, kind: 'log' as const, volumeLost: 0.1 },
+      { type: 'bank' as const, side: -1 as const },
+      { type: 'step' as const, step: 1 as const },
+      { type: 'takeoff' as const },
+      { type: 'land' as const },
+      { type: 'stretch' as const, stretch: 'wood' as const },
+      { type: 'finish' as const },
+      { type: 'stopped' as const },
+    ];
+    expect(() => s.unlock()).not.toThrow();
+    expect(() => s.setMuted(true)).not.toThrow();
+    expect(() => s.setMuted(false)).not.toThrow();
+    expect(() => s.setMusic(true)).not.toThrow();
+    expect(() => s.setMusic(false)).not.toThrow();
+    expect(() => s.pause()).not.toThrow();
+    expect(() => s.resume()).not.toThrow();
+    expect(() => s.handle(events as any)).not.toThrow();
+    expect(() => s.setRoll(5, 0.5, 'powder', true)).not.toThrow();
+    expect(() => s.setRoll(0, 0.1, 'ice', false)).not.toThrow();
+    expect(() => s.finish()).not.toThrow();
+    expect(() => s.ui('tap')).not.toThrow();
+    expect(() => s.ui('back')).not.toThrow();
+    expect(() => s.ui('best')).not.toThrow();
+  });
+
+  it('handle accepts readonly events', () => {
+    const s = createSound();
+    const events: readonly { type: 'finish' }[] = [{ type: 'finish' }];
+    expect(() => s.handle(events as any)).not.toThrow();
+  });
+});
+
+describe('pure helpers', () => {
+  it('pentatonic semitones has 5 entries', () => {
+    expect(PENTATONIC_SEMITONES.length).toBe(5);
+  });
+});
