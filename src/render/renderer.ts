@@ -1,0 +1,681 @@
+import * as THREE from 'three';
+import type { Course, RunState, BallState, RunEvent, SnowmanRecord, KitSet, HatStyle, ThingKind, Surface, Phase, Attached, PlacedThing } from '../sim/types.js';
+import { KIT_PIECES } from '../sim/types.js';
+import { groundHeight, surfaceAt, stretchAt } from '../sim/course-query.js';
+import { THINGS, THING_KINDS } from '../sim/things.js';
+import { SINK_RATIO, MAX_ATTACHED, SNOWMAN_BODY_RATIO, SNOWMAN_HEAD_RATIO } from '../sim/constants.js';
+import { makeThingKit } from './thing-geometries.js';
+import type { ThingKit } from './thing-geometries.js';
+import { Terrain } from './terrain.js';
+import { Effects } from './effects.js';
+import { SnowmanDrawer } from './snowman.js';
+import type { SnowmanFrame, SnowmanInstance } from './snowman.js';
+import { makeSkyTexture } from './textures.js';
+
+const DIST_PER_RADIUS = 22;
+const DIST_MIN = 2.6;
+const DIST_MAX = 34;
+const ASSEMBLY_DURATION = 2.5;
+const FOG_NEAR = 28;
+const FOG_FAR = 200;
+const TIER_SCALE = [1, 1, 0.75];
+const FLIGHT_DURATION = 0.4;
+const Y = new THREE.Vector3(0, 1, 0);
+const _m = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _v = new THREE.Vector3();
+const _qA = new THREE.Quaternion();
+const _qB = new THREE.Quaternion();
+const _q1 = new THREE.Quaternion();
+const _q2 = new THREE.Quaternion();
+const _target = new THREE.Vector3();
+const _v1 = new THREE.Vector3();
+const _v2 = new THREE.Vector3();
+const _scaleV = new THREE.Vector3();
+const _worldDir = new THREE.Vector3();
+const _pos = new THREE.Vector3();
+const _attachPos = new THREE.Vector3();
+const _trailPos = new THREE.Vector3();
+const _trailQuat = new THREE.Quaternion();
+const _trailScale = new THREE.Vector3();
+const _shadowPos = new THREE.Vector3();
+const _shadowQuat = new THREE.Quaternion();
+const _shadowScale = new THREE.Vector3();
+const _xAxis = new THREE.Vector3(1, 0, 0);
+
+export interface Flight {
+  thingId: number;
+  kind: ThingKind;
+  match: number;
+  from: THREE.Vector3;
+  slopeQ: THREE.Quaternion;
+  t: number;
+  dur: number;
+  attached: Attached;
+}
+
+export class Renderer {
+  readonly canvas: HTMLCanvasElement;
+  renderer: THREE.WebGLRenderer;
+  readonly scene: THREE.Scene;
+  readonly camera: THREE.PerspectiveCamera;
+  readonly hemi: THREE.HemisphereLight;
+  readonly sun: THREE.DirectionalLight;
+  readonly effects: Effects;
+
+  private _tier = 0;
+  private _fpsTime = 0;
+  private _fpsFrames = 0;
+  private _antialias = true;
+  private _reducedMotion = false;
+  private _gallery = false;
+
+  private _course: Course | null = null;
+  private _meadow: SnowmanRecord[] = [];
+  private _terrain: Terrain | null = null;
+  private _ramp: THREE.Mesh | null = null;
+  private _thingMesh = new Map<ThingKind, THREE.InstancedMesh>();
+  private _thingKit = new Map<ThingKind, ThingKit>();
+  private _kindIds = new Map<ThingKind, number[]>();
+  private _thingMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
+
+  private _shadows: THREE.InstancedMesh;
+  private _shadowTreeIds: number[] = [];
+  private _shadowBallIdx = 0;
+  private _shadowMat = new THREE.MeshBasicMaterial({ color: 0x2a3a4a, opacity: 0.5, transparent: true, depthWrite: false });
+
+  private _ball: THREE.Mesh;
+  private _trailMesh: THREE.InstancedMesh;
+  private _attachQ = new THREE.Quaternion();
+  private _ballQ = new THREE.Quaternion();
+  private _trailX = new Float32Array(48);
+  private _trailZ = new Float32Array(48);
+  private _trailY = new Float32Array(48);
+  private _trailN = 0;
+
+  private _snowman: SnowmanDrawer | null = null;
+  private _snowStartT: number | null = null;
+  private _snowSkip = false;
+  private _snowDone = false;
+  private _snowEarlier: SnowmanInstance[] = [];
+
+  private _camPos = new THREE.Vector3();
+  private _snapCamera = true;
+  private _nudge = new THREE.Vector3();
+  private _stepEase = 1;
+
+  private _firstFrame = true;
+
+  private _onLost: (() => void) | null = null;
+  private _onLostCtx = () => { this._contextLost(); };
+  private _onRestore = () => { this._contextRestored(); };
+
+  private readonly _flightMatched = new Set<string>();
+  private _flights: Flight[] = [];
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1200);
+    this.resize(canvas.clientWidth, canvas.clientHeight, window.devicePixelRatio);
+
+    this.scene = new THREE.Scene();
+    this.scene.fog = new THREE.Fog(0xbfe6ff, FOG_NEAR, FOG_FAR);
+    this.scene.background = makeSkyTexture();
+
+    this.hemi = new THREE.HemisphereLight(0xdff2ff, 0xb9cde0, 1.6);
+    this.scene.add(this.hemi);
+    this.sun = new THREE.DirectionalLight(0xffffff, 1.4);
+    this.sun.position.set(12, 28, -12);
+    this.scene.add(this.sun);
+    this.scene.add(this.sun.target);
+
+    this.effects = new Effects();
+    this.scene.add(this.effects.sparkles, this.effects.planes);
+
+    const shadowGeo = new THREE.CircleGeometry(0.5, 12);
+    shadowGeo.rotateX(-Math.PI / 2);
+    this._shadows = new THREE.InstancedMesh(shadowGeo, this._shadowMat, 1);
+    this.scene.add(this._shadows);
+
+    const ballGeo = new THREE.IcosahedronGeometry(1, 3);
+    // Small vertex-noise lumps (~6 %) + near-white colour variation, smooth-shaded.
+    const pos = ballGeo.attributes.position as THREE.BufferAttribute;
+    const nrm = ballGeo.attributes.normal as THREE.BufferAttribute;
+    const count = pos.count;
+    const colours = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      const j = (i * 7919 + 13) % 977;
+      pos.setXYZ(i,
+        pos.getX(i) * (0.94 + (j % 5) * 0.024),
+        pos.getY(i) * (0.94 + (j % 7) * 0.024),
+        pos.getZ(i) * (0.94 + (j % 3) * 0.024));
+      colours[i * 3] = 0.96 + (j / 977) * 0.04;
+      colours[i * 3 + 1] = 0.98 + (j / 977) * 0.02;
+      colours[i * 3 + 2] = 1.0;
+    }
+    ballGeo.setAttribute('color', new THREE.BufferAttribute(colours, 3));
+    ballGeo.computeVertexNormals();
+    const ballMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, emissive: 0x0b1a2a });
+    this._ball = new THREE.Mesh(ballGeo, ballMat);
+    this._ball.frustumCulled = false;
+    this.scene.add(this._ball);
+
+    const trailGeo = new THREE.PlaneGeometry(1, 1);
+    trailGeo.rotateX(-Math.PI / 2);
+    const trailMat = new THREE.MeshBasicMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.55, depthWrite: false });
+    this._trailMesh = new THREE.InstancedMesh(trailGeo, trailMat, 48);
+    this.scene.add(this._trailMesh);
+
+    canvas.addEventListener('webglcontextlost', this._onLostCtx);
+    canvas.addEventListener('webglcontextrestored', this._onRestore);
+  }
+
+  get tier(): number { return this._tier; }
+
+  setReducedMotion(on: boolean): void { this._reducedMotion = on; }
+
+  resize(width: number, height: number, devicePixelRatio: number): void {
+    const pr = Math.min(devicePixelRatio, 1.5) * (TIER_SCALE[this._tier] as number);
+    this.renderer.setPixelRatio(pr);
+    this.renderer.setSize(width, height);
+    this.camera.aspect = width / height;
+    this._solveFov(DIST_MAX, width / height);
+    this.camera.updateProjectionMatrix();
+  }
+
+  private _solveFov(dist: number, aspect: number): void {
+    const halfW = this._course ? this._course.halfWidth : 9;
+    const width = 2 * (halfW + 6);
+    const d = Math.max(dist, 1);
+    const hNeed = 2 * Math.atan(0.5 * width / d);
+    let fov = 2 * Math.atan(Math.tan(0.5 * hNeed) / aspect);
+    fov = THREE.MathUtils.clamp(fov, 45 * (Math.PI / 180), 80 * (Math.PI / 180));
+    this.camera.fov = fov * (180 / Math.PI);
+  }
+
+  setCourse(course: Course, meadow: readonly SnowmanRecord[]): void {
+    this._disposeCourse();
+    this._course = course;
+    this._meadow = Array.from(meadow);
+
+    this._terrain = new Terrain(course);
+    this.scene.add(this._terrain.mesh);
+
+    const rampGeo = new THREE.BoxGeometry(2, 0.15, 3);
+    rampGeo.rotateX(-0.15);
+    const rampMat = new THREE.MeshLambertMaterial({ color: 0x7a5a3a });
+    this._ramp = new THREE.Mesh(rampGeo, rampMat);
+    this._ramp.position.set(0, groundHeight(course, 0, 0) + 0.05, 0);
+    this.scene.add(this._ramp);
+
+    for (const kind of THING_KINDS) {
+      const kit = makeThingKit(kind, course.hatStyle);
+      kit.eulerQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(kit.euler[0], kit.euler[1], kit.euler[2]));
+      const ids: number[] = [];
+      for (let i = 0; i < course.things.length; i++) {
+        if (course.things[i]!.kind === kind) ids.push(i);
+      }
+      this._kindIds.set(kind, ids);
+      this._thingKit.set(kind, kit);
+      const mesh = new THREE.InstancedMesh(kit.geometry, this._thingMat, ids.length + MAX_ATTACHED);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this._thingMesh.set(kind, mesh);
+    }
+
+    const pines: number[] = [];
+    for (let i = 0; i < course.things.length; i++) {
+      if (course.things[i]!.kind === 'pine') pines.push(i);
+    }
+    this._shadowTreeIds = pines;
+    this._shadowBallIdx = pines.length;
+    const shadowGeo = new THREE.CircleGeometry(0.5, 12);
+    shadowGeo.rotateX(-Math.PI / 2);
+    this._shadows = new THREE.InstancedMesh(shadowGeo, this._shadowMat, pines.length + 1);
+    const sm = new THREE.Matrix4();
+    const sq = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+    for (let i = 0; i < pines.length; i++) {
+      const t = course.things[pines[i]!]!;
+      const y = groundHeight(course, t.s, t.x);
+      const ts = THINGS[t.kind].size;
+      sm.compose(new THREE.Vector3(t.x, y + 0.02, -t.s), sq, new THREE.Vector3(ts * 0.85, 1, ts * 0.85));
+      this._shadows.setMatrixAt(i, sm);
+    }
+    this._shadows.instanceMatrix.needsUpdate = true;
+    this._shadows.count = pines.length + 1;
+    this.scene.add(this._shadows);
+
+    this.effects.spawnAmbient(course);
+    this._snowman = new SnowmanDrawer(this.scene, course.hatStyle);
+    this._snowStartT = null;
+    this._snowSkip = false;
+    this._snowDone = false;
+    this._snowEarlier = [];
+    this._snapCamera = true;
+  }
+
+  private _disposeCourse(): void {
+    this._terrain?.dispose();
+    this._terrain = null;
+    if (this._ramp) {
+      this.scene.remove(this._ramp);
+      (this._ramp.geometry as THREE.BufferGeometry).dispose();
+      (this._ramp.material as THREE.Material).dispose();
+      this._ramp = null;
+    }
+    for (const mesh of this._thingMesh.values()) {
+      (mesh.geometry as THREE.BufferGeometry).dispose();
+      this.scene.remove(mesh);
+    }
+    this._thingMesh.clear();
+    this._thingKit.clear();
+    this._kindIds.clear();
+    this.scene.remove(this._shadows);
+    (this._shadows.geometry as THREE.BufferGeometry).dispose();
+    this._flights = [];
+    this._flightMatched.clear();
+  }
+
+  /** Feed sim events: bursts, puffs, camera nudges, pickup flights. */
+  handle(events: readonly RunEvent[], run: RunState): void {
+    const course = this._course!;
+    for (const e of events) {
+      switch (e.type) {
+        case 'pickup': {
+          const t = course.things[e.thingId]!;
+          const kind = t.kind;
+          let match = -1;
+          for (let i = 0; i < run.attached.length; i++) {
+            if (run.attached[i]!.kind === kind && !this._flightMatched.has(`${kind}:${i}`)) { match = i; break; }
+          }
+          if (match < 0) break;
+          this._flightMatched.add(`${kind}:${match}`);
+          const a = run.attached[match]!;
+          const kit = this._thingKit.get(kind)!;
+          const from = new THREE.Vector3(t.x, groundHeight(course, t.s, t.x) + kit.restY * THINGS[kind].size, -t.s);
+          const eulerQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(kit.euler[0], kit.euler[1], kit.euler[2]));
+          const yawQ = new THREE.Quaternion().setFromAxisAngle(Y, t.rot);
+          const slopeQ = kit.worldYaw ? yawQ.multiply(eulerQ) : eulerQ.multiply(yawQ);
+          this._flights.push({ thingId: e.thingId, kind, match, from, slopeQ, t: 0, dur: FLIGHT_DURATION, attached: a });
+          break;
+        }
+        case 'kit': {
+          const t = course.things[e.thingId]!;
+          const y = groundHeight(course, t.s, t.x) + THINGS[t.kind].size;
+          this.effects.spawnBurst(t.x, y + 0.3, -t.s, 14);
+          break;
+        }
+        case 'bump': {
+          const t = course.things[e.thingId]!;
+          const y = groundHeight(course, t.s, t.x) + THINGS[t.kind].size;
+          this.effects.spawnChunks(t.x, y + 0.3, -t.s, 12);
+          if (!this._reducedMotion) {
+            this._nudge.set((Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.6);
+          }
+          break;
+        }
+        case 'step': {
+          const gy = groundHeight(course, run.ball.s, run.ball.x);
+          this.effects.spawnRing(run.ball.x, gy + run.ball.radius * 0.6, -run.ball.s, 0.7, 16);
+          this._stepEase = 1.35;
+          break;
+        }
+        case 'takeoff':
+        case 'land': {
+          const gy = groundHeight(course, run.ball.s, run.ball.x);
+          this.effects.spawnPuff(run.ball.x, gy + 0.15, -run.ball.s, 8);
+          break;
+        }
+        case 'start':
+        case 'bank':
+        case 'stretch':
+        case 'finish':
+        case 'stopped':
+          break;
+      }
+    }
+  }
+
+  render(run: RunState, prev: BallState, alpha: number, dt: number): void {
+    const course = this._course!;
+    dt = Math.min(dt, 0.1);
+
+    this.effects.update(dt);
+    this._terrain!.setIceSheen(dt, this._reducedMotion);
+
+    this._nudge.multiplyScalar(Math.pow(0.04, dt));
+    this._stepEase = 1 + (this._stepEase - 1) * Math.pow(0.06, dt);
+
+    // ---- interpolated ball state ----
+    const s = THREE.MathUtils.lerp(prev.s, run.ball.s, alpha);
+    const x = THREE.MathUtils.lerp(prev.x, run.ball.x, alpha);
+    const air = THREE.MathUtils.lerp(prev.air, run.ball.air, alpha);
+    const radius = THREE.MathUtils.lerp(prev.radius, run.ball.radius, alpha);
+    _qA.fromArray(prev.quat); _qB.fromArray(run.ball.quat);
+    _q.copy(_qA).slerp(_qB, alpha);
+
+    const gy = groundHeight(course, s, x);
+    const by = gy + air + radius;
+    this._ball.position.set(x, by, -s);
+    this._ball.quaternion.copy(_q);
+    this._ball.scale.setScalar(radius);
+
+    // ---- ball blob shadow ----
+    const shadowFade = THREE.MathUtils.clamp(1 - air / 1.5, 0, 1);
+    const sd = radius * 1.5 * shadowFade;
+    _shadowPos.set(x, gy + 0.02, -s);
+    _shadowQuat.setFromAxisAngle(_xAxis, -Math.PI / 2);
+    _shadowScale.set(sd, 1, sd);
+    _m.compose(_shadowPos, _shadowQuat, _shadowScale);
+    this._shadows.setMatrixAt(this._shadowBallIdx, _m);
+    this._shadows.instanceMatrix.needsUpdate = true;
+
+    // ---- thing instances ----
+    this._updateThingInstances(run, radius, _q);
+
+    // ---- trail ----
+    if (run.phase === 'rolling') this._trailStep(x, -s, gy + 0.02, radius);
+    else this._trailN = 0;
+    this._drawTrail(radius);
+
+    // ---- snowman ----
+    if (run.phase === 'done') {
+      this._updateSnowman(run, s, x, gy, air, radius);
+    } else if (this._snowman) {
+      this._snowman.update({ baseX: 0, baseY: 0, baseZ: 0, baseR: 0, kit: {} as KitSet, hatStyle: course.hatStyle, earlier: [], progress: 0, done: false });
+    }
+
+    // ---- camera ----
+    this._updateCamera(run, s, x, by, radius, dt);
+
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private _updateThingInstances(run: RunState, radius: number, ballQuat: THREE.Quaternion): void {
+    const course = this._course!;
+    for (const kind of THING_KINDS) {
+      const mesh = this._thingMesh.get(kind)!;
+      const kit = this._thingKit.get(kind)!;
+      const ids = this._kindIds.get(kind)!;
+      let count = 0;
+      for (const id of ids) {
+        if (run.taken[id] === 1 || this._flightById(id)) continue;
+        const t = course.things[id]!;
+        this._thingMatrix(kind, kit, t, groundHeight(course, t.s, t.x));
+        mesh.setMatrixAt(count, _m);
+        count++;
+      }
+      for (const f of this._flights) {
+        if (f.kind !== kind) continue;
+        const p = THREE.MathUtils.clamp(f.t / f.dur, 0, 1);
+        const to = this._attachPosition(f.attached, run.ball, radius, course);
+        _v.copy(f.from).lerp(to, p);
+        _qA.copy(f.slopeQ); _qB.copy(this._attachQuat(f.attached, run.ball));
+        _q.copy(_qA).slerp(_qB, p);
+        _m.compose(_v, _q, this._thingScale(kind, kit, thingSize(kind)));
+        mesh.setMatrixAt(count, _m);
+        count++;
+        if (p >= 1) {
+          this._flightMatched.delete(`${kind}:${f.match}`);
+          f.t = f.dur;
+        }
+      }
+      // Attached things stuck on the ball.
+      for (let i = 0; i < run.attached.length; i++) {
+        const a = run.attached[i]!;
+        if (a.kind !== kind || this._flightMatched.has(`${kind}:${i}`)) continue;
+        if (radius > a.radiusAtPickup * SINK_RATIO) continue;
+        const worldDir = _worldDir.set(a.dir[0], a.dir[1], a.dir[2]).applyQuaternion(ballQuat);
+        const sink = THREE.MathUtils.clamp(1 - (radius - a.radiusAtPickup) / (a.radiusAtPickup * (SINK_RATIO - 1)), 0, 1);
+        const centerY = groundHeight(course, run.ball.s, run.ball.x) + radius;
+        _pos.set(run.ball.x, centerY, -run.ball.s);
+        _pos.x += worldDir.x * radius * sink;
+        _pos.y += worldDir.y * radius * sink;
+        _pos.z += worldDir.z * radius * sink;
+        this._attachQ.copy(ballQuat);
+        attachQuat(this._attachQ, Y, worldDir, a.spin);
+        _m.compose(_pos, this._attachQ, this._thingScale(kind, kit, thingSize(kind)));
+        mesh.setMatrixAt(count, _m);
+        count++;
+      }
+      mesh.count = count;
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.visible = count > 0;
+    }
+    // Remove finished flights.
+    this._flights = this._flights.filter((f) => f.t < f.dur);
+  }
+
+  private _thingMatrix(kind: ThingKind, kit: ThingKit, t: PlacedThing, gy: number): void {
+    const size = THINGS[kind].size;
+    const eulerQ = kit.eulerQ!;
+    if (kit.worldYaw) {
+      _q.copy(_qA.setFromAxisAngle(Y, t.rot)).multiply(eulerQ);
+    } else {
+      _q.copy(eulerQ).multiply(_qA.setFromAxisAngle(Y, t.rot));
+    }
+    _v.set(t.x, gy + kit.restY * size, -t.s);
+    _scaleV.set(kit.scale3[0] * size, kit.scale3[1] * size, kit.scale3[2] * size);
+    _m.compose(_v, _q, _scaleV);
+  }
+
+  private _thingScale(kind: ThingKind, kit: ThingKit, size: number): THREE.Vector3 {
+    return _scaleV.set(kit.scale3[0] * size, kit.scale3[1] * size, kit.scale3[2] * size);
+  }
+
+  private _attachPosition(a: Attached, ball: BallState, radius: number, course: Course): THREE.Vector3 {
+    const gy = groundHeight(course, ball.s, ball.x);
+    const ballQ = this._ballQ.fromArray(ball.quat);
+    const dir = _worldDir.set(a.dir[0], a.dir[1], a.dir[2]).applyQuaternion(ballQ);
+    const sink = THREE.MathUtils.clamp(1 - (radius - a.radiusAtPickup) / (a.radiusAtPickup * (SINK_RATIO - 1)), 0, 1);
+    _attachPos.set(ball.x, gy + radius, -ball.s);
+    _attachPos.x += dir.x * radius * sink;
+    _attachPos.y += dir.y * radius * sink;
+    _attachPos.z += dir.z * radius * sink;
+    return _attachPos;
+  }
+
+  private _attachQuat(a: Attached, ball: BallState): THREE.Quaternion {
+    const ballQ = _q1.fromArray(ball.quat);
+    const worldDir = _worldDir.set(a.dir[0], a.dir[1], a.dir[2]).applyQuaternion(ballQ);
+    return _q2.setFromUnitVectors(Y, worldDir).multiply(_q1.setFromAxisAngle(worldDir, a.spin));
+  }
+
+  private _flightById(id: number): boolean {
+    for (const f of this._flights) if (f.thingId === id && f.t < f.dur) return true;
+    return false;
+  }
+
+  private _trailStep(x: number, z: number, y: number, radius: number): void {
+    if (this._trailN > 0) {
+      const dx = x - this._trailX[this._trailN - 1]!;
+      const dz = z - this._trailZ[this._trailN - 1]!;
+      if (dx * dx + dz * dz < 0.09) return;
+    }
+    if (this._trailN === this._trailX.length) {
+      this._trailX.copyWithin(1, 0);
+      this._trailZ.copyWithin(1, 0);
+      this._trailY.copyWithin(1, 0);
+      this._trailN--;
+    }
+    this._trailX[this._trailN] = x;
+    this._trailZ[this._trailN] = z;
+    this._trailY[this._trailN] = y;
+    this._trailN++;
+  }
+
+  private _drawTrail(radius: number): void {
+    const mesh = this._trailMesh;
+    const n = this._trailN;
+    let count = 0;
+    const w = radius * 1.1 + 0.12;
+    for (let i = n - 2; i >= 0; i--) {
+      const x0 = this._trailX[i]!, z0 = this._trailZ[i]!, y0 = this._trailY[i]!;
+      const x1 = this._trailX[i + 1]!, z1 = this._trailZ[i + 1]!, y1 = this._trailY[i + 1]!;
+      const dx = x1 - x0, dz = z1 - z0;
+      const len = Math.sqrt(dx * dx + dz * dz);
+      if (len < 0.05) continue;
+      const fade = 1 - i / Math.max(n - 2, 1);
+      const scaleW = w * fade * fade;
+      if (scaleW <= 0) continue;
+      const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, mz = (z0 + z1) / 2;
+      const yaw = Math.atan2(dx, dz);
+      _trailPos.set(mx, my, mz);
+      _trailQuat.setFromAxisAngle(Y, yaw);
+      _trailScale.set(len, 1, scaleW);
+      _m.compose(_trailPos, _trailQuat, _trailScale);
+      mesh.setMatrixAt(count, _m);
+      count++;
+    }
+    mesh.count = count;
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.visible = count > 0;
+  }
+
+  private _updateCamera(run: RunState, s: number, x: number, by: number, radius: number, dt: number): void {
+    if (this._gallery) {
+      this.camera.position.set(0, 10, 13);
+      this.camera.lookAt(0, 1, -6);
+      this.camera.fov = 50;
+      this.camera.updateProjectionMatrix();
+      return;
+    }
+    const target = _target.set(x, by + radius * 0.35, -s);
+
+    let dist: number;
+    let height: number;
+    if (run.phase === 'ready') {
+      this._snapCamera = true;
+      dist = 2.5;
+      height = 1.2;
+    } else {
+      dist = THREE.MathUtils.clamp(radius * DIST_PER_RADIUS, DIST_MIN, DIST_MAX) * this._stepEase;
+      height = dist * 0.5 + 1.2 + radius * 0.5;
+    }
+
+    if (run.phase === 'done') {
+      if (this._snowStartT === null) this._snowStartT = run.t;
+      const progress = THREE.MathUtils.clamp((run.t - this._snowStartT) / ASSEMBLY_DURATION, 0, 1);
+      const snowH = 2 * radius * (1 + SNOWMAN_BODY_RATIO + SNOWMAN_HEAD_RATIO);
+      const frameTarget = _v1.set(x, by + radius * 0.5, -s);
+      const framePos = _v2.set(x, by + snowH * 1.1, -s - snowH * 2.2);
+      const ease = THREE.MathUtils.clamp(progress * 0.6 + 0.4, 0, 1);
+      const desired = framePos;
+      if (this._snapCamera || this._camPos.distanceTo(desired) > 20) { this._camPos.copy(desired); this._snapCamera = false; }
+      else this._camPos.lerpVectors(this._camPos, desired, ease);
+      this._nudge.set(0, 0, 0);
+      this.camera.position.copy(this._camPos).add(this._nudge);
+      this.camera.lookAt(frameTarget);
+      this._solveFov(snowH * 2.6, this.camera.aspect);
+    } else {
+      this._snowStartT = null;
+      const desired = _v1.set(target.x, target.y + height, target.z + dist);
+      if (this._snapCamera || this._camPos.distanceTo(desired) > 20) { this._camPos.copy(desired); this._snapCamera = false; }
+      else this._camPos.lerpVectors(this._camPos, desired, 1 - Math.pow(0.08, dt));
+      this.camera.position.copy(this._camPos).add(this._nudge);
+      this.camera.lookAt(target);
+      this._solveFov(dist, this.camera.aspect);
+    }
+  }
+
+  private _updateSnowman(run: RunState, s: number, x: number, gy: number, air: number, radius: number): void {
+    if (!this._snowman) return;
+    if (this._snowEarlier.length === 0) this._buildEarlierSnowmen(x, s);
+    const baseY = gy + air + radius;
+    const skip = this._snowSkip;
+    const progress = skip ? 1.5 : THREE.MathUtils.clamp((run.t - (this._snowStartT ?? run.t)) / ASSEMBLY_DURATION, 0, 1.5);
+    const frame: SnowmanFrame = {
+      baseX: x, baseY, baseZ: -s, baseR: radius, kit: run.kit, hatStyle: this._course!.hatStyle,
+      earlier: this._snowEarlier, progress, done: true,
+    };
+    this._snowman.update(frame);
+    this._snowDone = progress >= 1;
+  }
+
+  private _buildEarlierSnowmen(stopX: number, stopS: number): void {
+    const course = this._course!;
+    const meadow = this._meadow;
+    const n = meadow.length;
+    if (n === 0) return;
+    const sRow = Math.max(0, stopS - 35);
+    const sorted = [...meadow].sort((a, b) => b.height - a.height);
+    const xs: number[] = [];
+    for (let i = 0; i < n; i++) xs.push((i - (n - 1) / 2) * 2.6);
+    const placed: SnowmanInstance[] = [];
+    for (let i = 0; i < n; i++) {
+      const rec = sorted[i]!;
+      const slot = i === 0 ? Math.floor(n / 2)
+        : i % 2 === 1 ? Math.floor(n / 2) - Math.ceil(i / 2)
+        : Math.floor(n / 2) + i / 2;
+      const x = xs[Math.round(slot) as number]!;
+      const baseR = rec.height / (2 * (1 + SNOWMAN_BODY_RATIO + SNOWMAN_HEAD_RATIO));
+      const y = groundHeight(course, sRow, x) + baseR;
+      placed.push({ x, y, z: -sRow, baseR, hat: rec.hat, tallest: i === 0 });
+    }
+    placed.sort((a, b) => a.x - b.x);
+    this._snowEarlier = placed;
+  }
+
+  assemblyDone(): boolean { return this._snowDone; }
+
+  skipAssembly(): void { this._snowSkip = true; }
+
+  stats(): { calls: number; triangles: number } {
+    const info = this.renderer.info.render;
+    return { calls: info.calls, triangles: info.triangles };
+  }
+
+  onContextLost(callback: () => void): void {
+    this._onLost = callback;
+  }
+
+  private _contextLost(): void { this._onLost?.(); }
+
+  private _contextRestored(): void { this.rebuild(); }
+
+  rebuild(): void {
+    const ctx = this.canvas.getContext('webgl');
+    if (!ctx) return;
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, context: ctx, antialias: this._antialias, alpha: false });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.resize(this.canvas.clientWidth, this.canvas.clientHeight, window.devicePixelRatio);
+    if (this._course) this.setCourse(this._course, this._meadow);
+  }
+
+  dispose(): void {
+    this.canvas.removeEventListener('webglcontextlost', this._onLostCtx);
+    this.canvas.removeEventListener('webglcontextrestored', this._onRestore);
+    this._disposeCourse();
+    this.renderer.dispose();
+  }
+
+  /** Demo-only: flat-snow gallery of every ThingKind. */
+  renderGallery(course: Course): void {
+    this._gallery = true;
+    this.setCourse(course, []);
+  }
+}
+
+// ----------------------------------------------------------------- helpers
+
+const _spinQ = new THREE.Quaternion();
+
+function attachQuat(out: THREE.Quaternion, up: THREE.Vector3, dir: THREE.Vector3, spin: number): THREE.Quaternion {
+  return out.setFromUnitVectors(up, dir).multiply(_spinQ.setFromAxisAngle(dir, spin));
+}
+
+function thingSize(kind: ThingKind): number { return THINGS[kind].size; }
+
+function thingRestY(kind: ThingKind): number {
+  // vertical rest offset: centre sits at surface + restY × size
+  const rest: Record<ThingKind, number> = {
+    pinecone: 1.15, acorn: 0.8, twig: 0.12, mitten: 0.55, stone: 1,
+    log: 0.5, bucket: 0.36, sled: 0.58, crate: 0.5, hay: 0.35,
+    post: 1.2, bench: 0.64, bush: 0.6, sapling: 1.8, rock: 1, pine: 1.9,
+    carrot: 0.9, sticks: 0.1, scarf: 0.16, hat: 0.75, buttons: 0.45,
+  };
+  return rest[kind];
+}
+
