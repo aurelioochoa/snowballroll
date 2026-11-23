@@ -8,7 +8,7 @@ export const STEP = 1 / 60;
 /** Course length in metres (§5). */
 export const COURSE_LENGTH = 800;
 /** Stretch lengths in course order; they sum to COURSE_LENGTH. */
-export const STRETCH_LENGTHS = { wood: 240, garden: 220, pond: 200, meadow: 140 } as const;
+export const STRETCH_LENGTHS = { wood: 160, garden: 240, pond: 220, meadow: 180 } as const;
 /** Playable half width in metres. Snowbanks lie beyond it. */
 export const HALF_WIDTH = 9;
 /** No terrain patch is longer than this (lets course-query binary-search patches). */
