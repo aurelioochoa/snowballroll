@@ -1,0 +1,96 @@
+/* Snowball Roll UI — frosted glass, system fonts, no web fonts. */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #bfe6ff; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans CJK KR", "Noto Sans Thai", "Apple Color Emoji", sans-serif; }
+#app { position: fixed; inset: 0; }
+#view { display: block; width: 100%; height: 100%; touch-action: none; }
+.no-select, button, .panel { user-select: none; -webkit-user-select: none; }
+button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; min-width: 56px; min-height: 56px; display: inline-flex; align-items: center; justify-content: center; border-radius: 14px; }
+button:focus-visible { outline: 3px solid #2a6bff; outline-offset: 2px; }
+button svg { width: 24px; height: 24px; }
+
+.glass {
+  background: rgba(255, 255, 255, 0.35);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  border-radius: 18px;
+  box-shadow: 0 8px 32px rgba(30, 60, 120, 0.18), inset 0 1px 0 rgba(255,255,255,0.6);
+  color: #0b3d66;
+}
+
+#ui { position: fixed; inset: 0; pointer-events: none; }
+#ui > * { pointer-events: auto; }
+
+/* Title */
+.title-panel {
+  position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
+  padding: 10px 22px; font-size: 22px; font-weight: 700;
+}
+.chevrons {
+  position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%);
+  display: flex; gap: 24px; align-items: center;
+}
+.chevron {
+  width: 56px; height: 56px; border-radius: 50%;
+  background: rgba(255,255,255,0.45); backdrop-filter: blur(8px);
+  display: flex; align-items: center; justify-content: center;
+  animation: pulse 1.4s ease-in-out infinite;
+}
+.chevron svg { width: 28px; height: 28px; }
+@keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.12); } }
+.keycap { font-size: 11px; opacity: 0.7; margin-top: 2px; }
+
+/* HUD */
+.hud {
+  position: absolute; top: 12px; left: 12px; right: 12px;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+}
+.hud .kit-strip { flex: 1; display: flex; justify-content: center; gap: 8px; }
+.kit-slot {
+  width: 40px; height: 40px; border-radius: 10px;
+  border: 2px dashed rgba(11,61,102,0.35);
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(255,255,255,0.25);
+  transition: background 0.2s, border-color 0.2s;
+}
+.kit-slot.filled { border-style: solid; border-color: #2a6bff; background: rgba(255,255,255,0.7); }
+.kit-slot.pop { animation: pop 0.35s ease-out; }
+@keyframes pop { 0% { transform: scale(0.6); } 60% { transform: scale(1.25); } 100% { transform: scale(1); } }
+.kit-slot svg { width: 22px; height: 22px; }
+.icon-btn { width: 56px; height: 56px; }
+
+/* Overlays */
+.overlay {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(10, 30, 60, 0.25);
+}
+.overlay.hidden, .hud.hidden, .title-hidden { display: none !important; }
+.panel-card {
+  width: min(92vw, 420px);
+  padding: 24px;
+  display: flex; flex-direction: column; gap: 12px; align-items: stretch;
+}
+.panel-card h2 { margin: 0 0 4px; font-size: 20px; text-align: center; }
+.row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.btn-primary { background: rgba(42,107,255,0.85); color: #fff; font-weight: 700; }
+.btn-secondary { background: rgba(255,255,255,0.5); }
+.toggle-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 4px; }
+.toggle { min-width: 80px; }
+.results-height { font-size: 48px; font-weight: 800; text-align: center; margin: 4px 0; }
+.scale-row { display: flex; align-items: flex-end; justify-content: center; gap: 14px; margin: 8px 0; }
+.scale-item { display: flex; flexDirection: column; align-items: center; }
+.scale-svg { width: 100%; max-width: 320px; height: 90px; }
+.bumps { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; min-height: 24px; }
+.sparkle { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.sparkle span { position: absolute; width: 6px; height: 6px; background: #fff; border-radius: 50%; animation: sparkle 1s ease-out forwards; }
+@keyframes sparkle { 0% { transform: scale(0); opacity: 1; } 100% { transform: scale(1.6) translateY(-40px); opacity: 0; } }
+.flag { font-size: 28px; text-align: center; }
+.hidden { display: none !important; }
+
+@media (pointer: coarse) {
+  .keycap { display: none; }
+}
+@media (pointer: fine) {
+  .thumb-icon { display: none; }
+}
