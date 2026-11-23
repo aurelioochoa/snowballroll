@@ -67,12 +67,15 @@ function paintByNormal(
 
 function jitterNormals(geom: THREE.BufferGeometry, scale: number): THREE.BufferGeometry {
   const pos = geom.getAttribute('position')! as THREE.BufferAttribute;
-  const nrm = geom.getAttribute('normal')! as THREE.BufferAttribute;
   const count = pos.count;
   for (let i = 0; i < count; i++) {
-    const j = hash11(i * 104729 + 77);
+    // Hash the corner's POSITION, not its index: a non-indexed mesh repeats each corner per
+    // face, and moving the copies differently splits the surface into cracks.
+    const key = Math.round(pos.getX(i) * 1000) * 73856093 ^ Math.round(pos.getY(i) * 1000) * 19349663 ^ Math.round(pos.getZ(i) * 1000) * 83492791;
+    const j = hash11(key);
     const k = (j - 0.5) * scale;
-    pos.setXYZ(i, pos.getX(i) + nrm.getX(i) * k, pos.getY(i) + nrm.getY(i) * k, pos.getZ(i) + nrm.getZ(i) * k);
+    const len = Math.hypot(pos.getX(i), pos.getY(i), pos.getZ(i)) || 1;
+    pos.setXYZ(i, pos.getX(i) * (1 + k / len), pos.getY(i) * (1 + k / len), pos.getZ(i) * (1 + k / len));
   }
   geom.computeVertexNormals();
   return geom;
@@ -304,7 +307,11 @@ export function makeThingKit(kind: ThingKind, hatStyle: HatStyle): ThingKit {
         const h = 1.0 - i * 0.15;
         const g = CYL(0, r, h, 8);
         g.translate(0, 0.55 + i * 0.65 + h / 2, 0);
-        parts.push({ geom: g, color: 0x2e7d32, jitter: 0.06 });
+        parts.push({ geom: g, color: 0x2f7d4a, jitter: 0.06 });
+        // A snow cap on each tier, like the forest beyond the banks.
+        const cap = CYL(0, r * 0.45, h * 0.42, 8);
+        cap.translate(0, 0.55 + i * 0.65 + h * 0.79 + 0.01, 0);
+        parts.push({ geom: cap, color: 0xf4faff });
       }
       return { geometry: merge(parts), euler: [0, 0, 0], worldYaw: false, scale3: [1, 1, 1], restY: 1.9 };
     }
