@@ -234,8 +234,8 @@ export class SnowmanDrawer {
         slot.mesh.position.set(baseX, midY + midR * 0.86, baseZ).addScaledVector(up, drop);
       } else {
         slot.mesh.quaternion.identity();
-        slot.mesh.scale.setScalar(headR * 2.4);
-        slot.mesh.position.set(baseX, headY + headR * 0.82 + drop, baseZ);
+        slot.mesh.scale.setScalar(headR * 1.7);
+        slot.mesh.position.set(baseX, headY + headR * 0.72 + drop, baseZ);
       }
     }
 
@@ -294,7 +294,7 @@ export class SnowmanDrawer {
       const eMid = e.baseR * SNOWMAN_BODY_RATIO;
       const eHead = e.baseR * SNOWMAN_HEAD_RATIO;
       const headTop = e.y + e.baseR * 0.92 + eMid * 2 * 0.96 + eHead * 1.82;
-      _m.makeScale(eHead * 2.4, eHead * 2.4, eHead * 2.4).setPosition(e.x, headTop, e.z);
+      _m.makeScale(eHead * 1.7, eHead * 1.7, eHead * 1.7).setPosition(e.x, headTop - eHead * 0.1, e.z);
       mesh.setMatrixAt(mesh.count++, _m);
       mesh.instanceMatrix.needsUpdate = true;
     }

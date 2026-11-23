@@ -585,8 +585,12 @@ export class Renderer {
     if (run.phase === 'done') {
       const progress = THREE.MathUtils.clamp(this._snowClock / ASSEMBLY_DURATION, 0, 1);
       const snowH = 2 * radius * (1 + SNOWMAN_BODY_RATIO + SNOWMAN_HEAD_RATIO);
-      const frameTarget = _v1.set(x, by + radius * 0.5, -s);
-      const framePos = _v2.set(x, by + snowH * 1.1, -s - snowH * 2.2);
+      // On a tall screen the results card takes the bottom half, so frame the snowman in
+      // the top part: look lower and stand further back.
+      const tall = this.camera.aspect < 1;
+      const back = tall ? 3.1 : 2.2;
+      const frameTarget = _v1.set(x, by + radius * 0.5 - (tall ? snowH * 1.05 : 0), -s);
+      const framePos = _v2.set(x, by + snowH * 1.1, -s - snowH * back);
       const ease = THREE.MathUtils.clamp(progress * 0.6 + 0.4, 0, 1);
       const desired = framePos;
       if (this._snapCamera || this._camPos.distanceTo(desired) > 20) { this._camPos.copy(desired); this._snapCamera = false; }

@@ -122,7 +122,7 @@ export class Ui {
 
     // Results overlay
     this.resultsOverlay = document.createElement('div');
-    this.resultsOverlay.className = 'overlay hidden';
+    this.resultsOverlay.className = 'overlay results-overlay hidden';
     this.resultsCard = document.createElement('div');
     this.resultsCard.className = 'panel glass panel-card';
     this.resultsOverlay.appendChild(this.resultsCard);
@@ -313,51 +313,8 @@ export class Ui {
     heightEl.textContent = formatHeight(result.height);
     card.appendChild(heightEl);
 
-    // scale silhouettes
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('class', 'scale-svg');
-    svg.setAttribute('viewBox', '0 0 320 90');
-    const h = result.height;
-    const maxH = 10;
-    const scale = 70 / maxH;
-    const ground = 80;
-    const items = [
-      { name: 'mailbox', h: 1.2, x: 40 },
-      { name: 'door', h: 2.1, x: 100 },
-      { name: 'house', h: 6, x: 170 },
-      { name: 'pine', h: 10, x: 250 },
-    ];
-    for (const it of items) {
-      const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-      rect.setAttribute('x', String(it.x - 6));
-      rect.setAttribute('y', String(ground - it.h * scale));
-      rect.setAttribute('width', '12');
-      rect.setAttribute('height', String(it.h * scale));
-      rect.setAttribute('fill', 'rgba(11,61,102,0.35)');
-      svg.appendChild(rect);
-    }
-    // dashed line at snowman height
-    const lineY = ground - h * scale;
-    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-    line.setAttribute('x1', '10');
-    line.setAttribute('x2', '310');
-    line.setAttribute('y1', String(lineY));
-    line.setAttribute('y2', String(lineY));
-    line.setAttribute('stroke', '#2a6bff');
-    line.setAttribute('stroke-dasharray', '4 3');
-    svg.appendChild(line);
-    // snowman icon
-    const sm = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-    sm.setAttribute('cx', '20');
-    sm.setAttribute('cy', String(lineY));
-    sm.setAttribute('r', '6');
-    sm.setAttribute('fill', '#fff');
-    sm.setAttribute('stroke', '#9bb');
-    svg.appendChild(sm);
-    const wrap = document.createElement('div');
-    wrap.className = 'scale-row';
-    wrap.appendChild(svg);
-    card.appendChild(wrap);
+    // Scale row (§8): the kid's snowman drawn to scale beside things they know.
+    card.appendChild(scaleRow(result.height));
 
     // kit slots
     const kitRow = document.createElement('div');
@@ -433,4 +390,66 @@ export class Ui {
     }
     return false;
   }
+}
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function svgEl(tag: string, attrs: Record<string, string | number>): SVGElement {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, String(value));
+  return el;
+}
+
+/**
+ * The snowman to scale beside a mailbox (1.2 m), a front door (2.1 m), a house (6 m) and a
+ * tall pine (10 m), with a dashed line at its height. Wordless: shapes a kid already knows.
+ */
+function scaleRow(height: number): HTMLElement {
+  const W = 320;
+  const ground = 104;
+  const top = 10;
+  const maxH = Math.max(10, height * 1.08);
+  const k = (ground - top) / maxH;
+  const svg = svgEl('svg', { class: 'scale-svg', viewBox: `0 0 ${W} 112`, 'aria-hidden': 'true' });
+  const ink = 'rgba(11,61,102,0.38)';
+  svg.appendChild(svgEl('line', { x1: 4, x2: W - 4, y1: ground, y2: ground, stroke: 'rgba(11,61,102,0.35)', 'stroke-width': 1.5 }));
+
+  // Mailbox: a post and a round-topped box.
+  const mb = 1.2 * k;
+  svg.appendChild(svgEl('rect', { x: 98, y: ground - mb, width: 3, height: mb, fill: ink }));
+  svg.appendChild(svgEl('path', { d: `M92 ${ground - mb * 0.72} v${-mb * 0.2} a7 6 0 0 1 15 0 v${mb * 0.2} z`, fill: ink }));
+  // Door: a frame with a knob.
+  const dh = 2.1 * k;
+  svg.appendChild(svgEl('rect', { x: 128, y: ground - dh, width: dh * 0.45, height: dh, rx: 1.5, fill: ink }));
+  svg.appendChild(svgEl('circle', { cx: 128 + dh * 0.36, cy: ground - dh * 0.48, r: 1.2, fill: 'rgba(255,255,255,0.8)' }));
+  // House: walls, a roof and a window.
+  const hh = 6 * k;
+  const hw = hh * 0.9;
+  const hx = 168;
+  svg.appendChild(svgEl('path', { d: `M${hx} ${ground} v${-hh * 0.58} l${hw / 2} ${-hh * 0.42} l${hw / 2} ${hh * 0.42} v${hh * 0.58} z`, fill: ink }));
+  svg.appendChild(svgEl('rect', { x: hx + hw * 0.2, y: ground - hh * 0.5, width: hw * 0.2, height: hh * 0.18, fill: 'rgba(255,255,255,0.7)' }));
+  // Tall pine: three tiers and a trunk.
+  const ph = 10 * k;
+  const px = 280;
+  svg.appendChild(svgEl('rect', { x: px - 1.5, y: ground - ph * 0.12, width: 3, height: ph * 0.12, fill: ink }));
+  for (let i = 0; i < 3; i++) {
+    const base = ground - ph * (0.1 + i * 0.27);
+    const half = ph * (0.2 - i * 0.045);
+    svg.appendChild(svgEl('path', { d: `M${px - half} ${base} L${px} ${base - ph * 0.36} L${px + half} ${base} z`, fill: ink }));
+  }
+
+  // The kid's snowman, three balls to the same scale, with a dashed line at its height.
+  const r = height / (2 * (1 + 0.72 + 0.5));
+  const sx = 40;
+  const lineY = ground - height * k;
+  svg.appendChild(svgEl('line', { x1: 8, x2: W - 8, y1: lineY, y2: lineY, stroke: '#2a6bff', 'stroke-width': 1.5, 'stroke-dasharray': '4 3' }));
+  let y = ground;
+  for (const ratio of [1, 0.72, 0.5]) {
+    const rr = r * ratio * k;
+    svg.appendChild(svgEl('circle', { cx: sx, cy: y - rr, r: rr, fill: '#ffffff', stroke: '#7aa7d6', 'stroke-width': 1.2 }));
+    y -= rr * 2 * 0.96;
+  }
+  const wrap = document.createElement('div');
+  wrap.className = 'scale-row';
+  wrap.appendChild(svg);
+  return wrap;
 }
