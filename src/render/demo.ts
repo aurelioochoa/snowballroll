@@ -21,8 +21,9 @@ window.addEventListener('resize', resize);
 if (view === 'gallery') {
   renderer.renderGallery(makeGalleryCourse());
 } else if (view === 'snowman') {
-  renderer.skipAssembly();
+  // setCourse resets the assembly, so skip it afterwards.
   renderer.setCourse(course, meadow);
+  renderer.skipAssembly();
 } else {
   renderer.setCourse(course, meadow);
 }

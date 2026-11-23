@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Course, RunState, BallState, RunEvent, SnowmanRecord, KitSet, HatStyle, ThingKind, Surface, Phase, Attached, PlacedThing } from '../sim/types.js';
 import { KIT_PIECES } from '../sim/types.js';
 import { groundHeight, surfaceAt, stretchAt } from '../sim/course-query.js';
@@ -16,6 +17,13 @@ const DIST_PER_RADIUS = 22;
 const DIST_MIN = 2.6;
 const DIST_MAX = 34;
 const ASSEMBLY_DURATION = 2.5;
+/** Assembly progress at which every piece (hat included) has landed; see snowman.ts slots. */
+const ASSEMBLY_END = 1.35;
+const HIDDEN_SNOWMAN: SnowmanFrame = {
+  baseX: 0, baseY: 0, baseZ: 0, baseR: 0,
+  kit: { carrot: false, sticks: false, scarf: false, hat: false, buttons: false },
+  hatStyle: 'bobble', earlier: [], progress: 0, done: false,
+};
 const FOG_NEAR = 28;
 const FOG_FAR = 200;
 const TIER_SCALE = [1, 1, 0.75];
@@ -94,8 +102,9 @@ export class Renderer {
   private _trailN = 0;
 
   private _snowman: SnowmanDrawer | null = null;
-  private _snowStartT: number | null = null;
   private _snowSkip = false;
+  /** Seconds since the run reached 'done'. */
+  private _snowClock = 0;
   private _snowDone = false;
   private _snowEarlier: SnowmanInstance[] = [];
 
@@ -139,25 +148,27 @@ export class Renderer {
     this._shadows = new THREE.InstancedMesh(shadowGeo, this._shadowMat, 1);
     this.scene.add(this._shadows);
 
-    const ballGeo = new THREE.IcosahedronGeometry(1, 3);
-    // Small vertex-noise lumps (~6 %) + near-white colour variation, smooth-shaded.
+    // Index the icosphere first: displacing a non-indexed one splits shared corners into cracks.
+    const ballGeo = mergeVertices(new THREE.IcosahedronGeometry(1, 4).deleteAttribute('normal').deleteAttribute('uv'));
+    // Soft lumps (~5 %) as a smooth function of direction, and a faint blue in the hollows.
     const pos = ballGeo.attributes.position as THREE.BufferAttribute;
-    const nrm = ballGeo.attributes.normal as THREE.BufferAttribute;
     const count = pos.count;
     const colours = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
-      const j = (i * 7919 + 13) % 977;
-      pos.setXYZ(i,
-        pos.getX(i) * (0.94 + (j % 5) * 0.024),
-        pos.getY(i) * (0.94 + (j % 7) * 0.024),
-        pos.getZ(i) * (0.94 + (j % 3) * 0.024));
-      colours[i * 3] = 0.96 + (j / 977) * 0.04;
-      colours[i * 3 + 1] = 0.98 + (j / 977) * 0.02;
-      colours[i * 3 + 2] = 1.0;
+      const vx = pos.getX(i);
+      const vy = pos.getY(i);
+      const vz = pos.getZ(i);
+      const lump = 0.6 * Math.sin(vx * 5.1 + vy * 1.7) * Math.cos(vz * 4.3 - vx * 2.2) + 0.4 * Math.sin(vy * 7.3 + vz * 3.1);
+      const k = 1 + 0.05 * lump;
+      pos.setXYZ(i, vx * k, vy * k, vz * k);
+      const shade = 0.93 + 0.07 * (lump * 0.5 + 0.5);
+      colours[i * 3] = shade * 0.97;
+      colours[i * 3 + 1] = shade * 0.985;
+      colours[i * 3 + 2] = 1;
     }
     ballGeo.setAttribute('color', new THREE.BufferAttribute(colours, 3));
     ballGeo.computeVertexNormals();
-    const ballMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, emissive: 0x0b1a2a });
+    const ballMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, emissive: 0x0a1420 });
     this._ball = new THREE.Mesh(ballGeo, ballMat);
     this._ball.frustumCulled = false;
     this.scene.add(this._ball);
@@ -249,7 +260,7 @@ export class Renderer {
 
     this.effects.spawnAmbient(course);
     this._snowman = new SnowmanDrawer(this.scene, course.hatStyle);
-    this._snowStartT = null;
+    this._snowClock = 0;
     this._snowSkip = false;
     this._snowDone = false;
     this._snowEarlier = [];
@@ -382,9 +393,11 @@ export class Renderer {
 
     // ---- snowman ----
     if (run.phase === 'done') {
+      this._snowClock += dt;
       this._updateSnowman(run, s, x, gy, air, radius);
-    } else if (this._snowman) {
-      this._snowman.update({ baseX: 0, baseY: 0, baseZ: 0, baseR: 0, kit: {} as KitSet, hatStyle: course.hatStyle, earlier: [], progress: 0, done: false });
+    } else {
+      this._snowClock = 0;
+      this._snowman?.update(HIDDEN_SNOWMAN);
     }
 
     // ---- camera ----
@@ -556,8 +569,7 @@ export class Renderer {
     }
 
     if (run.phase === 'done') {
-      if (this._snowStartT === null) this._snowStartT = run.t;
-      const progress = THREE.MathUtils.clamp((run.t - this._snowStartT) / ASSEMBLY_DURATION, 0, 1);
+      const progress = THREE.MathUtils.clamp(this._snowClock / ASSEMBLY_DURATION, 0, 1);
       const snowH = 2 * radius * (1 + SNOWMAN_BODY_RATIO + SNOWMAN_HEAD_RATIO);
       const frameTarget = _v1.set(x, by + radius * 0.5, -s);
       const framePos = _v2.set(x, by + snowH * 1.1, -s - snowH * 2.2);
@@ -570,7 +582,6 @@ export class Renderer {
       this.camera.lookAt(frameTarget);
       this._solveFov(snowH * 2.6, this.camera.aspect);
     } else {
-      this._snowStartT = null;
       const desired = _v1.set(target.x, target.y + height, target.z + dist);
       if (this._snapCamera || this._camPos.distanceTo(desired) > 20) { this._camPos.copy(desired); this._snapCamera = false; }
       else this._camPos.lerpVectors(this._camPos, desired, 1 - Math.pow(0.08, dt));
@@ -582,39 +593,50 @@ export class Renderer {
 
   private _updateSnowman(run: RunState, s: number, x: number, gy: number, air: number, radius: number): void {
     if (!this._snowman) return;
-    if (this._snowEarlier.length === 0) this._buildEarlierSnowmen(x, s);
+    if (this._snowEarlier.length === 0) this._buildEarlierSnowmen(x, s, radius);
     const baseY = gy + air + radius;
-    const skip = this._snowSkip;
-    const progress = skip ? 1.5 : THREE.MathUtils.clamp((run.t - (this._snowStartT ?? run.t)) / ASSEMBLY_DURATION, 0, 1.5);
+    // The sim's clock stops in 'done', so the assembly runs on its own frame clock.
+    const progress = this._snowSkip ? ASSEMBLY_END : Math.min(ASSEMBLY_END, (this._snowClock / ASSEMBLY_DURATION) * ASSEMBLY_END);
     const frame: SnowmanFrame = {
       baseX: x, baseY, baseZ: -s, baseR: radius, kit: run.kit, hatStyle: this._course!.hatStyle,
       earlier: this._snowEarlier, progress, done: true,
     };
     this._snowman.update(frame);
-    this._snowDone = progress >= 1;
+    this._snowDone = progress >= ASSEMBLY_END;
   }
 
-  private _buildEarlierSnowmen(stopX: number, stopS: number): void {
+  /**
+   * The meadow's earlier snowmen stand in a row a few metres behind (uphill of) the new one,
+   * packed by their own widths so a giant never overlaps its neighbours, tallest in the
+   * middle. The finish camera looks back uphill, so the row frames the new snowman.
+   */
+  private _buildEarlierSnowmen(stopX: number, stopS: number, newR: number): void {
     const course = this._course!;
     const meadow = this._meadow;
     const n = meadow.length;
     if (n === 0) return;
-    const sRow = Math.max(0, stopS - 35);
+    const ratio = 2 * (1 + SNOWMAN_BODY_RATIO + SNOWMAN_HEAD_RATIO);
     const sorted = [...meadow].sort((a, b) => b.height - a.height);
-    const xs: number[] = [];
-    for (let i = 0; i < n; i++) xs.push((i - (n - 1) / 2) * 2.6);
+    const radii = sorted.map((rec) => rec.height / ratio);
+    const maxR = Math.max(...radii);
+    const sRow = stopS - (newR + maxR + 3);
+    // Middle-out order: tallest centre, then alternate left and right.
+    const order: number[] = [];
+    for (let i = 0; i < n; i++) order[i % 2 === 0 ? 'push' : 'unshift'](i);
+    const gap = 0.8;
+    const widths = order.map((i) => 2 * radii[i]! + gap);
+    const total = widths.reduce((a, w) => a + w, 0);
+    let cursor = stopX - total / 2;
     const placed: SnowmanInstance[] = [];
-    for (let i = 0; i < n; i++) {
+    for (let k = 0; k < n; k++) {
+      const i = order[k]!;
       const rec = sorted[i]!;
-      const slot = i === 0 ? Math.floor(n / 2)
-        : i % 2 === 1 ? Math.floor(n / 2) - Math.ceil(i / 2)
-        : Math.floor(n / 2) + i / 2;
-      const x = xs[Math.round(slot) as number]!;
-      const baseR = rec.height / (2 * (1 + SNOWMAN_BODY_RATIO + SNOWMAN_HEAD_RATIO));
+      const baseR = radii[i]!;
+      const x = cursor + widths[k]! / 2;
+      cursor += widths[k]!;
       const y = groundHeight(course, sRow, x) + baseR;
       placed.push({ x, y, z: -sRow, baseR, hat: rec.hat, tallest: i === 0 });
     }
-    placed.sort((a, b) => a.x - b.x);
     this._snowEarlier = placed;
   }
 
