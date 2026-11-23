@@ -32,7 +32,7 @@ describe('string tables (§11)', () => {
     setLanguage('en');
     expect(t('bumpsLabel', { count: 5 })).toBe('5 bumps');
     setLanguage('es');
-    expect(t('kitFound', { found: 2, total: 5 })).toBe('2 de 5 piezas del muñeco');
+    expect(t('kitFound', { found: 2, total: 5 })).toBe('2 de 5 piezas del muñeco de nieve');
     setBlank(true);
     expect(t('title')).toBe('');
     setBlank(false);
