@@ -29,10 +29,10 @@ export const START_RADIUS = 0.1;
 export const STEP_RADII = [0.25, 0.5, 0.9] as const;
 /** A thing whose size is at most SCOOP_RATIO × ball radius is scooped; bigger ones bump (§4). */
 export const SCOOP_RATIO = 0.5;
-/** Growth on powder: d(r²)/ds in m²/m, so r grows with √distance (§7a). */
-export const GROWTH_POWDER = 0.0028;
+/** Growth on powder: dr/ds in m/m, so the radius grows steadily with distance (§7a). */
+export const GROWTH_POWDER = 0.0024;
 /** Packed snow grows at this fraction of powder. Ice and airtime: zero. */
-export const GROWTH_PACKED_FACTOR = 0.25;
+export const GROWTH_PACKED_FACTOR = 0.2;
 /** A pickup adds PICKUP_VOLUME_FACTOR × thing.volume to the ball. */
 export const PICKUP_VOLUME_FACTOR = 1;
 

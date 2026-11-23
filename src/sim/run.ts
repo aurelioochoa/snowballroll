@@ -137,7 +137,7 @@ function stepRolling(run: RunState, steer: number, dt: number): void {
     }
   }
 
-  // Growth: r² grows with distance on snow. Airborne steps (including the landing step)
+  // Growth: r grows with distance on snow. Airborne steps (including the landing step)
   // add nothing; ice adds nothing.
   if (!flew) {
     const surface = surfaceAt(course, ball.s, ball.x);
@@ -145,8 +145,10 @@ function stepRolling(run: RunState, steer: number, dt: number): void {
       surface === 'powder' ? 1 : surface === 'packed' ? GROWTH_PACKED_FACTOR : 0;
     if (factor > 0) {
       const r = ball.radius;
-      // r² grows linearly with s, so r grows with √s (§7a).
-      setVolume(ball, sphereVolume(Math.sqrt(r * r + GROWTH_POWDER * factor * ds)));
+      // Snow sticks over a contact patch that grows with the ball, so r grows linearly with
+      // distance (§7a). A √s law squeezed idle and expert lines together: a line four times
+      // richer in powder gave only twice the radius.
+      setVolume(ball, sphereVolume(r + GROWTH_POWDER * factor * ds));
       pruneAttached(ball, run.attached);
     }
   }

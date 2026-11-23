@@ -117,9 +117,10 @@ momentum: about 0.4 s to respond and 3.5 m/s sideways. A Giant also rolls faster
 about 6 m/s at the start to a 14 m/s cap), so the slope streams by faster just when the ball turns
 more slowly. Steering never stops dead. A release eases the ball back to rolling straight.
 
-**Growth is smooth, never stepped.** On powder the ball's radius grows with the square root of
-distance travelled, so the first seconds are dramatic and later growth is slower but still visible.
-Packed snow grows it at a quarter of that rate, ice and airtime not at all. Pickups add their own
+**Growth is smooth, never stepped.** On powder the ball's radius grows steadily with distance
+travelled (snow sticks over a contact patch that grows with the ball), so its volume swells fast:
+a new ball doubles in two seconds. Packed snow grows it at a fifth of that rate, ice and airtime
+not at all, so the line a kid picks decides how big the snowman gets. Pickups add their own
 volume on top. The ball's surface is lumpy, and it rotates with true rolling speed, so the pickups
 on it tumble round in a way that reads as rolling. As the ball grows, older pickups sink into the
 snow and disappear, which keeps the count of attached objects bounded (§12).

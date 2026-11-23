@@ -103,7 +103,7 @@ describe('run lifecycle', () => {
 });
 
 describe('growth', () => {
-  it('grows r² by GROWTH_POWDER × distance on all powder, within 1 %', () => {
+  it('grows r by GROWTH_POWDER × distance on all powder, within 1 %', () => {
     const course = makeCourse({ length: 200 });
     const run = started(course);
     stepMany(run, 600);
@@ -111,12 +111,12 @@ describe('growth', () => {
     expect(run.phase).toBe('rolling');
     const distance = run.ball.s;
     const expected = GROWTH_POWDER * distance;
-    const actual = run.ball.radius ** 2 - START_RADIUS ** 2;
+    const actual = run.ball.radius - START_RADIUS;
     expect(distance).toBeGreaterThan(50);
     expect(Math.abs(actual - expected) / expected).toBeLessThan(0.01);
   });
 
-  it('grows four times slower on packed snow and not at all on ice', () => {
+  it('grows GROWTH_PACKED_FACTOR as fast on packed snow and not at all on ice', () => {
     const powder = makeCourse({ length: 200 });
     const packed = makeCourse({
       length: 200,
@@ -132,8 +132,8 @@ describe('growth', () => {
       stepMany(run, 12);
     }
 
-    const powderGain = powderRun.ball.radius ** 2 - 1;
-    const packedGain = packedRun.ball.radius ** 2 - 1;
+    const powderGain = powderRun.ball.radius - 1;
+    const packedGain = packedRun.ball.radius - 1;
     expect(powderGain).toBeGreaterThan(0);
     expect(packedGain / powderGain).toBeCloseTo(GROWTH_PACKED_FACTOR, 2);
 
