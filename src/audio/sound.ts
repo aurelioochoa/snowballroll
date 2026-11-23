@@ -18,6 +18,14 @@ export interface SoundEngine {
 
 // Pentatonic (major) semitone offsets within one octave.
 export const PENTATONIC_SEMITONES: readonly number[] = [0, 2, 4, 7, 9];
+
+/** The music loop, in semitones above C5 on the pentatonic scale; 0 = rest. 32 eighths. */
+export const MELODY: readonly number[] = [
+  4, 0, 7, 0, 9, 7, 4, 0, 2, 0, 4, 0, 7, 0, 0, 0,
+  9, 0, 12, 0, 9, 7, 4, 0, 7, 0, 4, 2, 4, 0, 0, 0,
+];
+/** Bass roots, one per bar, in semitones above C3. */
+export const BASS: readonly number[] = [0, 7, 9, 7];
 const BASE_MIDI = 72; // C5
 
 export function pickupFrequency(streak: number): number {
@@ -51,9 +59,9 @@ export function createSound(): SoundEngine {
   let musicStep = 0;
   let musicTimer: ReturnType<typeof setInterval> | null = null;
 
-  function tone(freq: number, dur: number, type: OscillatorType, gain: number, offset = 0) {
-    if (!ctx || !master) return;
-    const t = ctx.currentTime + offset;
+  function tone(freq: number, dur: number, type: OscillatorType, gain: number, offset = 0, bus: AudioNode | null = master, at = -1) {
+    if (!ctx || !bus) return;
+    const t = (at >= 0 ? at : ctx.currentTime) + offset;
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.type = type;
@@ -62,7 +70,7 @@ export function createSound(): SoundEngine {
     g.gain.exponentialRampToValueAtTime(Math.max(0.0001, gain), t + 0.01);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     osc.connect(g);
-    g.connect(master);
+    g.connect(bus);
     osc.start(t);
     osc.stop(t + dur + 0.05);
   }
@@ -108,6 +116,12 @@ export function createSound(): SoundEngine {
     src.stop(t + 0.55);
   }
 
+  // Music (§9): a gentle glockenspiel tune over a soft bass and a sleigh-bell shimmer, on
+  // a look-ahead scheduler (setInterval only queues notes ~0.15 s ahead on the audio clock,
+  // so timing never wobbles) and routed through the music bus so the Music toggle works.
+  const BEAT = 60 / 100 / 2; // eighth notes at 100 BPM
+  let nextNoteAt = 0;
+
   function stopMusic() {
     if (musicTimer) {
       clearInterval(musicTimer);
@@ -115,16 +129,49 @@ export function createSound(): SoundEngine {
     }
   }
 
+  function shimmer(at: number) {
+    if (!ctx || !musicBus || !noiseBuf) return;
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = 7000;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(0.05, at + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + 0.12);
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(musicBus);
+    src.start(at, Math.random() * 1.5);
+    src.stop(at + 0.15);
+  }
+
+  function scheduleStep(step: number, at: number) {
+    const note = MELODY[step % MELODY.length]!;
+    if (note > 0) {
+      const f = 523.25 * Math.pow(2, note / 12);
+      // A glockenspiel is a bright sine with a quieter octave partial.
+      tone(f, 0.5, 'sine', 0.07, 0, musicBus, at);
+      tone(f * 2, 0.25, 'sine', 0.02, 0, musicBus, at);
+    }
+    if (step % 4 === 0) {
+      const root = BASS[Math.floor(step / 8) % BASS.length]!;
+      tone(130.81 * Math.pow(2, root / 12), BEAT * 3.6, 'triangle', 0.06, 0, musicBus, at);
+    }
+    if (step % 2 === 1) shimmer(at);
+  }
+
   function startMusic() {
     if (musicTimer || !ctx || paused || !musicOn) return;
+    nextNoteAt = ctx.currentTime + 0.1;
     musicTimer = setInterval(() => {
       if (!ctx || paused || muted) return;
-      const notes = [523.25, 587.33, 659.25, 783.99, 880.0];
-      const freq = notes[musicStep % notes.length]!;
-      tone(freq, 0.32, 'sine', 0.1);
-      if (musicStep % 4 === 0) bell();
-      musicStep++;
-    }, 600);
+      while (nextNoteAt < ctx.currentTime + 0.15) {
+        scheduleStep(musicStep++, nextNoteAt);
+        nextNoteAt += BEAT;
+      }
+    }, 25);
   }
 
   function flourish() {

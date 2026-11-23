@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PENTATONIC_SEMITONES, createSound, pickupFrequency } from './sound.js';
+import { BASS, MELODY } from './sound.js';
 
 describe('pickupFrequency', () => {
   it('rises with streak within an octave', () => {
@@ -73,5 +74,16 @@ describe('sound engine (no AudioContext)', () => {
 describe('pure helpers', () => {
   it('pentatonic semitones has 5 entries', () => {
     expect(PENTATONIC_SEMITONES.length).toBe(5);
+  });
+});
+
+describe('music', () => {
+  it('stays on the pentatonic scale, so it never clashes with the pickup notes', () => {
+    for (const note of MELODY) {
+      if (note === 0) continue;
+      expect(PENTATONIC_SEMITONES).toContain(((note % 12) + 12) % 12);
+    }
+    for (const root of BASS) expect(PENTATONIC_SEMITONES).toContain(((root % 12) + 12) % 12);
+    expect(MELODY.length % 8).toBe(0);
   });
 });
