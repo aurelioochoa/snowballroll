@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Course, RunState, BallState, RunEvent, SnowmanRecord, KitSet, HatStyle, ThingKind, Surface, Phase, Attached, PlacedThing } from '../sim/types.js';
 import { KIT_PIECES } from '../sim/types.js';
 import { groundHeight, surfaceAt, stretchAt } from '../sim/course-query.js';
@@ -8,6 +8,7 @@ import { SINK_RATIO, MAX_ATTACHED, SNOWMAN_BODY_RATIO, SNOWMAN_HEAD_RATIO } from
 import { makeThingKit } from './thing-geometries.js';
 import type { ThingKit } from './thing-geometries.js';
 import { Terrain } from './terrain.js';
+import { Forest } from './scenery.js';
 import { Effects } from './effects.js';
 import { SnowmanDrawer } from './snowman.js';
 import type { SnowmanFrame, SnowmanInstance } from './snowman.js';
@@ -24,8 +25,8 @@ const HIDDEN_SNOWMAN: SnowmanFrame = {
   kit: { carrot: false, sticks: false, scarf: false, hat: false, buttons: false },
   hatStyle: 'bobble', earlier: [], progress: 0, done: false,
 };
-const FOG_NEAR = 28;
-const FOG_FAR = 200;
+const FOG_NEAR = 40;
+const FOG_FAR = 240;
 const TIER_SCALE = [1, 1, 0.75];
 const FLIGHT_DURATION = 0.4;
 const Y = new THREE.Vector3(0, 1, 0);
@@ -81,6 +82,7 @@ export class Renderer {
   private _course: Course | null = null;
   private _meadow: SnowmanRecord[] = [];
   private _terrain: Terrain | null = null;
+  private _forest: Forest | null = null;
   private _ramp: THREE.Mesh | null = null;
   private _thingMesh = new Map<ThingKind, THREE.InstancedMesh>();
   private _thingKit = new Map<ThingKind, ThingKit>();
@@ -130,13 +132,15 @@ export class Renderer {
     this.resize(canvas.clientWidth, canvas.clientHeight, window.devicePixelRatio);
 
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.Fog(0xbfe6ff, FOG_NEAR, FOG_FAR);
+    this.scene.fog = new THREE.Fog(0xd8efff, FOG_NEAR, FOG_FAR);
     this.scene.background = makeSkyTexture();
 
-    this.hemi = new THREE.HemisphereLight(0xdff2ff, 0xb9cde0, 1.6);
+    // three.js Lambert divides by π, so white snow needs about π of light to read white.
+    this.hemi = new THREE.HemisphereLight(0xeef8ff, 0xc4d6ea, 2.3);
     this.scene.add(this.hemi);
-    this.sun = new THREE.DirectionalLight(0xffffff, 1.4);
-    this.sun.position.set(12, 28, -12);
+    this.sun = new THREE.DirectionalLight(0xfff4e6, 2.1);
+    // High, slightly behind the camera and to the right, so both banks catch light.
+    this.sun.position.set(6, 30, 16);
     this.scene.add(this.sun);
     this.scene.add(this.sun.target);
 
@@ -212,13 +216,18 @@ export class Renderer {
     this._meadow = Array.from(meadow);
 
     this._terrain = new Terrain(course);
+    this._forest = new Forest(course);
+    this.scene.add(this._forest.mesh);
     this.scene.add(this._terrain.mesh);
 
-    const rampGeo = new THREE.BoxGeometry(2, 0.15, 3);
-    rampGeo.rotateX(-0.15);
-    const rampMat = new THREE.MeshLambertMaterial({ color: 0x7a5a3a });
+    // A little wooden starting board with two low rails; the ball waits at its front lip.
+    const board = new THREE.BoxGeometry(0.5, 0.03, 0.9).translate(0, -0.005, 0.4);
+    const railL = new THREE.BoxGeometry(0.04, 0.06, 0.9).translate(-0.25, 0.02, 0.4);
+    const railR = new THREE.BoxGeometry(0.04, 0.06, 0.9).translate(0.25, 0.02, 0.4);
+    const rampGeo = mergeGeometries([board, railL, railR])!;
+    const rampMat = new THREE.MeshLambertMaterial({ color: 0xa8774a });
     this._ramp = new THREE.Mesh(rampGeo, rampMat);
-    this._ramp.position.set(0, groundHeight(course, 0, 0) + 0.05, 0);
+    this._ramp.position.set(0, groundHeight(course, 0, 0), 0);
     this.scene.add(this._ramp);
 
     for (const kind of THING_KINDS) {
@@ -269,6 +278,11 @@ export class Renderer {
 
   private _disposeCourse(): void {
     this._terrain?.dispose();
+    if (this._forest) {
+      this.scene.remove(this._forest.mesh);
+      this._forest.dispose();
+      this._forest = null;
+    }
     this._terrain = null;
     if (this._ramp) {
       this.scene.remove(this._ramp);

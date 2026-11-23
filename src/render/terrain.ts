@@ -7,7 +7,7 @@ import { makeSparkleTexture, makeTrackTexture, makeSheenTexture } from './textur
 
 const STEP_S = 1;
 const STEP_X = 1;
-const SUN = new THREE.Vector3(0.34, 0.86, -0.41).normalize();
+const SUN = new THREE.Vector3(0.18, 0.9, 0.4).normalize();
 
 function baseColour(surface: Surface): number {
   switch (surface) {
@@ -62,7 +62,8 @@ export class Terrain {
         positions[v + 2] = -s;
         const shade = vertexShade(heights, sRows, xCols, ri, ci);
         const base = new THREE.Color(baseColour(kinds[i] === 0 ? 'powder' : kinds[i] === 1 ? 'packed' : 'ice'));
-        const k = THREE.MathUtils.clamp(shade, 0.55, 1.05);
+        // Baked shading stays gentle: real light does the rest, and snow should read white.
+        const k = THREE.MathUtils.clamp(0.8 + 0.22 * shade, 0.8, 1.02);
         colors[v] = THREE.MathUtils.clamp(base.r * k, 0, 1);
         colors[v + 1] = THREE.MathUtils.clamp(base.g * k, 0, 1);
         colors[v + 2] = THREE.MathUtils.clamp(base.b * k, 0, 1);
