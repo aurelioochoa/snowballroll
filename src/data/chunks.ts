@@ -26,14 +26,17 @@ for (let i = 0; i < 9; i++) {
   pinecones.push({ kind: 'pinecone', s, x: -0.2 * (s - 28), rot: 0 });
 }
 
+// Logs side by side, close enough that a ball going straight cannot slip between them:
+// the first bump of the run (§3). Following the pinecones to the left misses the row.
 const logRow1: Chunk['things'] = [];
-for (let i = 0; i < 10; i++) {
-  logRow1.push({ kind: 'log', s: 58, x: -0.5 + i * 1.0, rot: 0 });
+for (let i = 0; i < 19; i++) {
+  logRow1.push({ kind: 'log', s: 58, x: -0.75 + i * 0.5, rot: Math.PI / 2 });
 }
 
+// The second row comes after the first size step, so this time the logs are scooped up.
 const logRow2: Chunk['things'] = [];
-for (let i = 0; i < 9; i++) {
-  logRow2.push({ kind: 'log', s: 100, x: -4 + i * 1.0, rot: 0 });
+for (let i = 0; i < 17; i++) {
+  logRow2.push({ kind: 'log', s: 100, x: -4 + i * 0.5, rot: Math.PI / 2 });
 }
 
 const introSmall: Chunk['things'] = [

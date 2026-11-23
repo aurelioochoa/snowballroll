@@ -162,6 +162,8 @@ function placeKitPieces(
           if (ds <= 0) continue;
           if (Math.abs(xcc - prev.x) > 0.25 * ds + 1e-9) continue;
         }
+        // Never on the groomed track: a ball that is not steered should not dress its snowman.
+        if (Math.abs(xcc) < KIT_MIN_X - 1e-9) continue;
         if (!clearanceOkWithKind(s, xcc, kind, col.things)) continue;
         // clear zone check for the thing itself
         if (s < START_CLEAR) continue;
@@ -169,9 +171,9 @@ function placeKitPieces(
         return { s, x: xcc };
       }
     }
-    // fallback center
+    // Fallback: just off the track, on the side the search started from.
     const fallbackS = Math.min(sMax, Math.max(sMin, sMin));
-    return { s: fallbackS, x: 0 };
+    return { s: fallbackS, x: xStart < 0 ? -KIT_MIN_X : KIT_MIN_X };
   }
 
   // sticks in wood
@@ -266,6 +268,64 @@ export function generateCourse(seed: number): Course {
   return buildCourse(seed, rng);
 }
 
+/**
+ * A groomed sled track runs down the middle after the authored opening: packed snow with no
+ * powder, ice or loose things on it. A ball that is never steered rides it and builds a
+ * small snowman; leaving it for the powder is the whole skill (§7b).
+ */
+export const TRACK_HALF = 1.2;
+const KIT_MIN_X = 2.5;
+
+function groomTrack(col: Collectors): void {
+  const from = INTRO.length;
+  const patches: TerrainPatch[] = [];
+  for (const p of col.patches) {
+    if (p.surface === 'packed' || p.s0 < from || p.x1 <= -TRACK_HALF || p.x0 >= TRACK_HALF) {
+      patches.push(p);
+      continue;
+    }
+    if (p.x0 < -TRACK_HALF) patches.push({ ...p, x1: -TRACK_HALF });
+    if (p.x1 > TRACK_HALF) patches.push({ ...p, x0: TRACK_HALF });
+  }
+  col.patches = patches;
+  col.things = col.things.filter(
+    (t) => t.s < from || THINGS[t.kind].family === 'kit' || Math.abs(t.x) >= TRACK_HALF + THINGS[t.kind].size,
+  );
+}
+
+/**
+ * Two ribbons of fresh powder weave down either side of the track from the garden to the
+ * finish, with gaps that make a kid switch sides. They are the lines worth steering for
+ * (§4); in the pond they only run where there is no ice.
+ */
+const RIBBON_SEGMENT = 2;
+const RIBBON_HALF_WIDTH = 1.4;
+
+function layRibbons(rng: SeededRandom, col: Collectors): void {
+  const from = INTRO.length;
+  const to = COURSE_LENGTH - FINISH_RUNOUT;
+  const ice = col.patches.filter((p) => p.surface === 'ice');
+  for (const side of [-1, 1]) {
+    const phase = rng.next() * Math.PI * 2;
+    const wave = 26 + rng.next() * 12;
+    let gapLeft = 0;
+    for (let s0 = from; s0 < to; s0 += RIBBON_SEGMENT) {
+      // Every 16 m, a one-in-five chance of a gap 8–16 m long.
+      if (gapLeft <= 0 && (s0 - from) % 16 === 0 && rng.next() < 0.2) gapLeft = 8 + Math.floor(rng.next() * 3) * 4;
+      if (gapLeft > 0) {
+        gapLeft -= RIBBON_SEGMENT;
+        continue;
+      }
+      const s1 = Math.min(to, s0 + RIBBON_SEGMENT);
+      const centre = side * (4.6 + 2.4 * Math.sin((s0 + RIBBON_SEGMENT / 2) / wave + phase));
+      const x0 = centre - RIBBON_HALF_WIDTH;
+      const x1 = centre + RIBBON_HALF_WIDTH;
+      if (ice.some((p) => p.s0 < s1 && p.s1 > s0 && p.x0 < x1 && p.x1 > x0)) continue;
+      col.patches.push({ s0, s1, x0, x1, surface: 'powder' });
+    }
+  }
+}
+
 function buildCourse(seed: number, rng: SeededRandom): Course {
   const stretches: StretchSpan[] = [];
   let c = 0;
@@ -312,6 +372,9 @@ function buildCourse(seed: number, rng: SeededRandom): Course {
   // Clear zones: remove things/ramps in clear zones.
   col.things = col.things.filter((t) => !(t.s < START_CLEAR || t.s >= COURSE_LENGTH - FINISH_RUNOUT - 5));
   col.ramps = col.ramps.filter((r) => !(r.s < START_CLEAR || r.s >= COURSE_LENGTH - FINISH_RUNOUT - 5));
+
+  layRibbons(rng, col);
+  groomTrack(col);
 
   // Place kit pieces.
   placeKitPieces(rng, col);
