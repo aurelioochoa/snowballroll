@@ -1,6 +1,6 @@
 {
   "name": "snowballroll",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
@@ -12,6 +12,7 @@
     "test": "vitest run",
     "shot": "node scripts/shot.mjs",
     "smoke": "node scripts/smoke.mjs",
+    "smoke:obstacles": "node scripts/smoke-obstacles.mjs",
     "check:licenses": "node scripts/check-licenses.mjs"
   },
   "dependencies": {

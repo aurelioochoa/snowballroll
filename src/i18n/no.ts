@@ -76,4 +76,5 @@ export const no: Table = {
   loadingDaily: "Laster dagens fjell…",
   dailyUnavailable: "Resultatlisten på Reddit er utilgjengelig. Du kan fortsatt spille og lagre lokalt.",
   routeProgress: "Avstand ned bakken",
+  pickupCount: "Ting samlet · {count}",
 };

@@ -662,6 +662,14 @@ export class Ui {
     }
     card.appendChild(kitRow);
 
+    const rolledUp = result.pickups - KIT_PIECES.filter((piece) => result.kit[piece]).length;
+    if (rolledUp > 0) {
+      const pickupCount = document.createElement('p');
+      pickupCount.className = 'pickup-count';
+      pickupCount.textContent = t('pickupCount', { count: rolledUp });
+      card.appendChild(pickupCount);
+    }
+
     // bumps
     const bumps = document.createElement('div');
     bumps.className = 'bumps';

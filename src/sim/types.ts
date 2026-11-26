@@ -19,7 +19,7 @@ export const STRETCHES: readonly Stretch[] = ['wood', 'garden', 'pond', 'meadow'
 export type SizeStep = 0 | 1 | 2 | 3;
 
 /** Thing families: which size step first scoops them up. 'bump' things are never scooped. */
-export type Family = 'small' | 'medium' | 'large' | 'bump' | 'kit';
+export type Family = 'small' | 'medium' | 'large' | 'giant' | 'bump' | 'kit';
 
 export type ThingKind =
   // small: scooped from Snowball
@@ -28,17 +28,28 @@ export type ThingKind =
   | 'twig'
   | 'mitten'
   | 'stone'
+  | 'bell'
+  | 'spool'
+  | 'ornament'
   // medium: scooped from Big Ball
   | 'log'
   | 'bucket'
   | 'sled'
   | 'crate'
   | 'hay'
+  | 'thermos'
+  | 'boot'
+  | 'lantern'
   // large: scooped from Boulder
   | 'post'
   | 'bench'
   | 'bush'
   | 'sapling'
+  | 'barrel'
+  | 'shovel'
+  // giant: scooped from Giant
+  | 'woodCart'
+  | 'trailKiosk'
   // always bumps
   | 'rock'
   | 'pine'

@@ -24,8 +24,10 @@ replaying the steering inputs through the same fixed-step simulation.
 - **Sparkly powder** grows it fast, the **groomed track** down the middle grows it slowly, and
   **ice** not at all. Anything up to half the ball's size sticks to it; bigger things are
   bumps that cost a little snow. Four size steps (Snowball, Big Ball, Boulder, Giant) turn
-  logs, then fence posts and saplings, from bumps into pickups. A **blue ring** marks everything
-  the ball can scoop up right now, and the HUD gauge shows the size step and the snowman's height.
+  logs, then fence posts and saplings, from bumps into pickups. Look for bells and ornaments near
+  the woods, boots and lanterns farther down, and carts and trail kiosks for a Giant. A **blue
+  ring** marks objects you can scoop up. **Coral rings** mark bumps. Collected objects stay visible
+  on the rolling ball as it grows, and the result card counts them separately from the costume.
 - Five **snowman kit** pieces (in **gold rings**, with rising sparkles) hide on every course: carrot, sticks, scarf, a hat (one of four
   styles) and buttons. There is no game over: every run ends in the meadow, where the
   snowball becomes a snowman wearing what you found, beside the last six you built.
@@ -44,6 +46,7 @@ npm run dev        # http://localhost:5197 — also /demo.html (renderer demo: ?
 npm test           # Vitest: sim, course, bots on 200 courses, i18n, save, audio
 npm run build      # tsc + vite build + license / zero-asset / no-URL / byte-budget gates
 npm run smoke      # after a build: plays dist/ headlessly with keys and touch, in the site's iframe sandbox
+npm run smoke:obstacles # checks that obstacles still render late in the run and correct rings appear
 ```
 
 ## Layout

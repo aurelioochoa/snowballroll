@@ -94,10 +94,11 @@ try {
 
     // holding ArrowLeft moves x negative
     await page.keyboard.down('ArrowLeft');
-    await wait(400);
-    const sLeft = await state(page);
+    const sLeft = await until(async () => {
+      const sample = await state(page);
+      return sample.x < -0.15 ? sample : null;
+    }, 3000, 'left steering moves the ball');
     await page.keyboard.up('ArrowLeft');
-    if (!(sLeft.x < 0)) fail(`desktop: holding ArrowLeft should move x negative, got ${sLeft.x}`);
     console.log('[desktop] ArrowLeft moved x to', sLeft.x.toFixed(2));
 
     await page.screenshot({ path: `${shots}midrun.png` });
@@ -183,10 +184,11 @@ try {
     const cdp = await context.newCDPSession(page);
     const start = { x: 300, y: 520 };
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
-    await wait(500);
-    const st = await state(page);
+    const st = await until(async () => {
+      const sample = await state(page);
+      return sample.x > 0.15 ? sample : null;
+    }, 3000, 'right touch moves the ball');
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    if (!(st.x > 0)) fail(`phone: hold on right third should steer x positive, got ${st.x}`);
     console.log('[phone] hold right steered x to', st.x.toFixed(2));
     await context.close();
   }

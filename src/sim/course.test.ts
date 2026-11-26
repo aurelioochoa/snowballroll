@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { generateCourse } from './course.js';
+import { generateCourse, TRACK_HALF } from './course.js';
 import { CHUNKS } from '../data/chunks.js';
 import {
   COURSE_LENGTH,
@@ -9,9 +9,10 @@ import {
   RAMP_AIRTIME_MAX,
   RAMP_AIRTIME_MIN,
   START_CLEAR,
+  STEP_RADII,
   STRETCH_LENGTHS,
 } from './constants.js';
-import { THINGS } from './things.js';
+import { canScoop, THINGS } from './things.js';
 import { STRETCHES } from './types.js';
 import type { Stretch } from './types.js';
 import { surfaceAt } from './course-query.js';
@@ -31,6 +32,20 @@ describe('generateCourse', () => {
 
   it('different seeds differ', () => {
     expect(generateCourse(1)).not.toEqual(generateCourse(2));
+  });
+
+  it('adds themed side-route pickups without blocking the centre track', () => {
+    const newKinds = new Set<string>(['bell', 'spool', 'ornament', 'thermos', 'boot', 'lantern', 'barrel', 'shovel', 'woodCart', 'trailKiosk']);
+    for (const seed of [1, 42, 142, 298, 2_578_471_039]) {
+      const extra = generateCourse(seed).things.filter((t) => newKinds.has(t.kind));
+      expect(extra.length).toBeGreaterThanOrEqual(55);
+      expect(new Set(extra.map((t) => t.kind))).toEqual(newKinds);
+      for (const item of extra) expect(Math.abs(item.x)).toBeGreaterThan(TRACK_HALF + THINGS[item.kind].size);
+    }
+    expect(canScoop(STEP_RADII[1], 'woodCart')).toBe(false);
+    expect(canScoop(STEP_RADII[1], 'trailKiosk')).toBe(false);
+    expect(canScoop(STEP_RADII[2], 'woodCart')).toBe(true);
+    expect(canScoop(STEP_RADII[2], 'trailKiosk')).toBe(true);
   });
 
   it('has at least 6 chunks per stretch in CHUNKS', () => {
@@ -249,12 +264,12 @@ describe('generateCourse', () => {
           maxFree = Math.max(maxFree, HALF_WIDTH - cur);
           expect(maxFree).toBeGreaterThanOrEqual(3.0 - 1e-9);
         }
-        // medium+large+bump
+        // Everything that a starting ball cannot scoop
         {
           const iv: Array<[number, number]> = [];
           for (const t of course.things) {
             const fam = THINGS[t.kind].family;
-            if (fam !== 'medium' && fam !== 'large' && fam !== 'bump') continue;
+            if (fam === 'small' || fam === 'kit') continue;
             if (t.s < lo || t.s >= hi) continue;
             const half = THINGS[t.kind].size * 0.85 + 0.4;
             iv.push([t.x - half, t.x + half]);

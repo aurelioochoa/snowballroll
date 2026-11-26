@@ -6,7 +6,7 @@ Snowball Roll Daily is a one-minute downhill game built for Reddit. Everyone ope
 
 1. Open a Snowball Roll Daily post and choose **Play the daily run**.
 2. Hold either side of the screen, or use the left and right arrow keys, to steer. Snow grows your ball, ice carries you across the slope without adding snow, and objects bigger than your ball knock a little snow off.
-3. Follow the golden rings to collect the carrot, sticks, scarf, hat and buttons. The current goal is shown before the run.
+3. Blue rings mark objects you can scoop up, coral rings mark bumps, and golden rings mark the five costume pieces. The biggest snowballs can even roll up carts and trail kiosks. The current goal is shown before the run.
 4. Your snowman appears at the bottom. Try the same slope again, practice, or share your result using Reddit’s share sheet. To compare routes or outfits in the post discussion, paste your shared result as a comment.
 
 Signed-in Reddit players can appear on the leaderboard under their Reddit usernames. Each player keeps their best height per day. Finding more pieces breaks a height tie. Guests can play and read the leaderboard. The normal daily physics are shared by everyone. Practice and the assisted controls give players another way to explore the mountain.
@@ -46,7 +46,7 @@ The Devpost entry uses the app listing URL, the test subreddit URL, and the actu
 
 ## Devpost description
 
-Snowball Roll Daily gives Reddit one snowy mountain to race down every day. You only steer left and right. Powder grows your snowball, ice makes it slide, and detours can earn a scarf or a ridiculous hat for the snowman you build at the bottom. Try a new line, climb the community leaderboard, and share your result in the daily thread. The course and target change together each day, and the game verifies ranked scores by replaying each run on the server. This is a substantially updated Reddit edition of KidtopiaPlay’s original Snowball Roll.
+Snowball Roll Daily gives Reddit one snowy mountain to race down every day. Steer left and right through fresh powder and scoop up everything you can, from little bells to entire trail kiosks. Detours can earn a scarf or a ridiculous hat for the snowman you build at the bottom. Try a new line, climb the community leaderboard, and share your result in the daily thread. The course and target change together each day, and the server verifies ranked scores by replaying each run. This is a substantially updated Reddit edition of KidtopiaPlay’s original Snowball Roll.
 
 ## License
 

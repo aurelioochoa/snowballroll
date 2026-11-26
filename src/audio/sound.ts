@@ -90,9 +90,9 @@ const KIT_NOTES: Readonly<Record<KitPiece, readonly number[]>> = {
 };
 
 const OBJECT_MATERIAL: Partial<Record<ThingKind, 'fabric' | 'stone' | 'metal'>> = {
-  mitten: 'fabric', hay: 'fabric', bush: 'fabric',
+  mitten: 'fabric', hay: 'fabric', bush: 'fabric', spool: 'fabric', boot: 'fabric',
   stone: 'stone', rock: 'stone',
-  bucket: 'metal', sled: 'metal',
+  bucket: 'metal', sled: 'metal', bell: 'metal', thermos: 'metal', lantern: 'metal', shovel: 'metal',
 };
 
 interface TextureLayer {

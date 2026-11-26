@@ -7,6 +7,7 @@
 //   small  ≤ SCOOP_RATIO × START_RADIUS        scooped from the very start (Snowball)
 //   medium ≤ SCOOP_RATIO × STEP_RADII[0]       scooped from Big Ball
 //   large  ≤ SCOOP_RATIO × STEP_RADII[1]       scooped from Boulder
+//   giant  ≤ SCOOP_RATIO × STEP_RADII[2]       scooped from Giant
 //   bump   > SCOOP_RATIO × any reachable radius
 // Kit pieces are scooped at any size (§4) and are never attached to the ball.
 
@@ -26,6 +27,7 @@ export interface ThingSpec {
 const SMALL_MAX = SCOOP_RATIO * START_RADIUS; // 0.05
 const MEDIUM_MAX = SCOOP_RATIO * STEP_RADII[0]; // 0.125
 const LARGE_MAX = SCOOP_RATIO * STEP_RADII[1]; // 0.25
+const GIANT_MAX = SCOOP_RATIO * STEP_RADII[2]; // 0.45
 
 /** Things are not solid snow: a scooped thing adds about a third of its sphere's volume. */
 const fill = (size: number) => sphereVolume(size) * 0.35;
@@ -40,17 +42,28 @@ export const THINGS: Record<ThingKind, ThingSpec> = {
   twig: spec('small', SMALL_MAX * 1.0),
   mitten: spec('small', SMALL_MAX * 0.9),
   stone: spec('small', SMALL_MAX * 0.8),
+  bell: spec('small', SMALL_MAX),
+  spool: spec('small', SMALL_MAX * 0.95),
+  ornament: spec('small', SMALL_MAX),
 
   log: spec('medium', MEDIUM_MAX * 0.95),
   bucket: spec('medium', MEDIUM_MAX * 0.8),
   sled: spec('medium', MEDIUM_MAX * 1.0),
   crate: spec('medium', MEDIUM_MAX * 0.9),
   hay: spec('medium', MEDIUM_MAX * 0.95),
+  thermos: spec('medium', MEDIUM_MAX),
+  boot: spec('medium', MEDIUM_MAX * 0.96),
+  lantern: spec('medium', MEDIUM_MAX),
 
   post: spec('large', LARGE_MAX * 0.8),
   bench: spec('large', LARGE_MAX * 0.95),
   bush: spec('large', LARGE_MAX * 0.9),
   sapling: spec('large', LARGE_MAX * 1.0),
+  barrel: spec('large', LARGE_MAX),
+  shovel: spec('large', LARGE_MAX * 0.96),
+
+  woodCart: spec('giant', GIANT_MAX),
+  trailKiosk: spec('giant', GIANT_MAX),
 
   rock: spec('bump', 1.2),
   pine: spec('bump', 1.4),

@@ -76,6 +76,7 @@ export const en = {
   loadingDaily: "Loading the daily mountain…",
   dailyUnavailable: "Reddit scores are unavailable. You can still play and save locally.",
   routeProgress: "Distance down the slope",
+  pickupCount: "Objects rolled up · {count}",
 } as const;
 
 export type StringKey = keyof typeof en;

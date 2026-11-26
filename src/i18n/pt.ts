@@ -76,4 +76,5 @@ export const pt: Table = {
   loadingDaily: "Carregando a montanha do dia…",
   dailyUnavailable: "A classificação do Reddit está indisponível. Você pode jogar e salvar localmente.",
   routeProgress: "Distância percorrida",
+  pickupCount: "Objetos recolhidos · {count}",
 };

@@ -76,4 +76,5 @@ export const ko: Table = {
   loadingDaily: "오늘의 산을 불러오는 중…",
   dailyUnavailable: "Reddit 순위표를 사용할 수 없어요. 이 기기에서 플레이하고 기록을 저장할 수 있어요.",
   routeProgress: "내려온 거리",
+  pickupCount: "모은 물건 · {count}개",
 };

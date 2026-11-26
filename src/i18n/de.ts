@@ -76,4 +76,5 @@ export const de: Table = {
   loadingDaily: "Der Tagesberg wird geladen…",
   dailyUnavailable: "Die Reddit-Rangliste ist nicht verfügbar. Du kannst lokal weiterspielen.",
   routeProgress: "Streckenfortschritt",
+  pickupCount: "Aufgesammelte Dinge · {count}",
 };

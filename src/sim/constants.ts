@@ -81,7 +81,7 @@ export const GRAVITY = 9.8;
 /** At most this many attached things are kept (oldest dropped first). */
 export const MAX_ATTACHED = 64;
 /** An attached thing has sunk out of sight once radius > radiusAtPickup × SINK_RATIO. */
-export const SINK_RATIO = 2.2;
+export const SINK_RATIO = 3;
 
 // --- Gentle (§D) ----------------------------------------------------------------------
 export const GENTLE_MAX_SPEED = 10.5;

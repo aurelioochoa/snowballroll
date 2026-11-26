@@ -76,4 +76,5 @@ export const zh: Table = {
   loadingDaily: "正在加载今天的雪山…",
   dailyUnavailable: "暂时无法连接 Reddit 排行榜。你仍可游玩并保存本地成绩。",
   routeProgress: "下坡进度",
+  pickupCount: "收集物品 · {count} 件",
 };

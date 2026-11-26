@@ -238,12 +238,12 @@ function noWallOk(things: Collectors['things']): boolean {
       }
       if (!hasFreeInterval(intervals, 3.0)) return false;
     }
-    // medium + large + bump
+    // Everything that a starting ball cannot scoop.
     {
       const intervals: Array<[number, number]> = [];
       for (const t of things) {
         const fam = THINGS[t.kind].family;
-        if (fam !== 'medium' && fam !== 'large' && fam !== 'bump') continue;
+        if (fam === 'small' || fam === 'kit') continue;
         if (t.s < lo || t.s >= hi) continue;
         const half = thingSize(t.kind) * 0.85 + 0.4;
         intervals.push([t.x - half, t.x + half]);
@@ -322,6 +322,41 @@ function layRibbons(rng: SeededRandom, col: Collectors): void {
       const x1 = centre + RIBBON_HALF_WIDTH;
       if (ice.some((p) => p.s0 < s1 && p.s1 > s0 && p.x0 < x1 && p.x1 > x0)) continue;
       col.patches.push({ s0, s1, x0, x1, surface: 'powder' });
+    }
+  }
+}
+
+const PICKUP_ZONES: readonly { from: number; to: number; spacing: number; kinds: readonly ThingKind[] }[] = [
+  { from: 68, to: 150, spacing: 8, kinds: ['bell', 'spool', 'ornament'] },
+  { from: 166, to: 393, spacing: 9, kinds: ['thermos', 'boot', 'lantern', 'spool', 'barrel'] },
+  { from: 407, to: 611, spacing: 10, kinds: ['bell', 'lantern', 'shovel', 'barrel', 'woodCart'] },
+  { from: 627, to: 752, spacing: 8, kinds: ['ornament', 'thermos', 'shovel', 'woodCart', 'trailKiosk'] },
+];
+
+/** Side routes give bigger balls something new to pick up without closing the easy line. */
+function placeExtraPickups(seed: number, col: Collectors): void {
+  const rng = new SeededRandom(seed ^ 0x47a5916b);
+  for (const zone of PICKUP_ZONES) {
+    const firstKind = Math.floor(rng.next() * zone.kinds.length);
+    let slot = 0;
+    for (let s = zone.from; s < zone.to; s += zone.spacing, slot++) {
+      const kind = zone.kinds[(firstKind + slot) % zone.kinds.length]!;
+      const size = THINGS[kind].size;
+      const at = s + rng.next() * 1.4;
+      const side = rng.next() < 0.5 ? 1 : -1;
+      const firstLane = 2.8 + rng.next() * 3.8;
+      for (const x of [side * firstLane, -side * firstLane, side * 7.1, -side * 7.1]) {
+        const clearOfThings = col.things.every((thing) => {
+          const other = THINGS[thing.kind];
+          return euclidDist(at, x, thing.s, thing.x) >= size + other.size + (other.family === 'bump' ? 1.5 : 0.82);
+        });
+        if (!clearOfThings) continue;
+        const nearRamp = col.ramps.some((ramp) => at >= ramp.s - ramp.length - 2 && at <= ramp.s + 4
+          && Math.abs(x - ramp.x) <= ramp.width / 2 + size + 0.7);
+        if (nearRamp) continue;
+        col.things.push({ kind, s: at, x, rot: (rng.next() - 0.5) * 0.9 });
+        break;
+      }
     }
   }
 }
@@ -417,6 +452,8 @@ function buildCourse(seed: number, rng: SeededRandom): Course {
   if (col.ramps.length > 5) {
     col.ramps = col.ramps.slice(0, 5);
   }
+
+  placeExtraPickups(seed, col);
 
   // Split patches.
   col.patches = splitPatches(col.patches);

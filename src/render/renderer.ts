@@ -56,8 +56,10 @@ const _xAxis = new THREE.Vector3(1, 0, 0);
 const _ringPos = new THREE.Vector3();
 const _ringQuat = new THREE.Quaternion();
 const _ringScale = new THREE.Vector3();
+const _groundQ = new THREE.Quaternion();
 const RING_BLUE = new THREE.Color(0x1f9dff);
 const RING_GOLD = new THREE.Color(0xffb800);
+const RING_HAZARD = new THREE.Color(0xdd5738);
 const MAX_RINGS = 160;
 const BEHIND_METRES = 95;
 const AHEAD_METRES = 252;
@@ -114,6 +116,7 @@ export class Renderer {
   private _thingMesh = new Map<ThingKind, THREE.InstancedMesh>();
   private _thingKit = new Map<ThingKind, ThingKit>();
   private _kindIds = new Map<ThingKind, number[]>();
+  private _terrainThingMatrices: THREE.Matrix4[] = [];
   private _thingMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
 
   private _shadows: THREE.InstancedMesh;
@@ -344,16 +347,25 @@ export class Renderer {
     this._ramp.position.set(0, groundHeight(course, 0, 0), 0);
     this.scene.add(this._ramp);
 
+    this._terrainThingMatrices = new Array(course.things.length);
     for (const kind of THING_KINDS) {
       const kit = makeThingKit(kind, course.hatStyle);
-      kit.eulerQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(kit.euler[0], kit.euler[1], kit.euler[2]));
       const ids: number[] = [];
       for (let i = 0; i < course.things.length; i++) {
-        if (course.things[i]!.kind === kind) ids.push(i);
+        const thing = course.things[i]!;
+        if (thing.kind !== kind) continue;
+        ids.push(i);
+        if (THINGS[kind].family !== 'kit') {
+          this._thingMatrix(kind, kit, thing, groundHeight(course, thing.s, thing.x));
+          this._terrainThingMatrices[i] = _m.clone();
+        }
       }
       this._kindIds.set(kind, ids);
       this._thingKit.set(kind, kit);
       const mesh = new THREE.InstancedMesh(kit.geometry, this._thingMat, ids.length + MAX_ATTACHED);
+      // The renderer already trims the instances to the fog window. Three caches its own
+      // sphere on the first render, which misses objects streamed in farther down the slope.
+      mesh.frustumCulled = false;
       mesh.visible = false;
       this.scene.add(mesh);
       this._thingMesh.set(kind, mesh);
@@ -430,6 +442,7 @@ export class Renderer {
     }
     this._thingMesh.clear();
     this._thingKit.clear();
+    this._terrainThingMatrices.length = 0;
     this._kindIds.clear();
     this.scene.remove(this._shadows);
     (this._shadows.geometry as THREE.BufferGeometry).dispose();
@@ -627,8 +640,9 @@ export class Renderer {
         const t = course.things[id]!;
         if (t.s > to) break;
         if (run.taken[id] === 1 || this._flightById(id)) continue;
-        this._thingMatrix(kind, kit, t, groundHeight(course, t.s, t.x));
-        mesh.setMatrixAt(count, _m);
+        const cached = this._terrainThingMatrices[id];
+        if (!cached) this._thingMatrix(kind, kit, t, groundHeight(course, t.s, t.x));
+        mesh.setMatrixAt(count, cached ?? _m);
         count++;
       }
       for (const f of this._flights) {
@@ -644,7 +658,7 @@ export class Renderer {
         _v.y += Math.sin(progress * Math.PI) * Math.min(0.65, thingSize(kind) * 1.7);
         _qA.copy(f.slopeQ); _qB.copy(this._attachQuat(f.attached, run.ball));
         _q.copy(_qA).slerp(_qB, p);
-        _m.compose(_v, _q, this._thingScale(kit, thingSize(kind)));
+        _m.compose(_v, _q, this._thingScale(kit));
         mesh.setMatrixAt(count, _m);
         count++;
       }
@@ -654,13 +668,13 @@ export class Renderer {
         if (a.kind !== kind || this._flightMatched.has(a)) continue;
         if (radius > a.radiusAtPickup * SINK_RATIO) continue;
         const worldDir = _worldDir.set(a.dir[0], a.dir[1], a.dir[2]).applyQuaternion(this._ballQ);
-        const sink = THREE.MathUtils.clamp(1 - (radius - a.radiusAtPickup) / (a.radiusAtPickup * (SINK_RATIO - 1)), 0, 1);
+        const sink = attachmentExposure(radius, a.radiusAtPickup);
         _pos.set(run.ball.x, centerY, -run.ball.s);
         _pos.x += worldDir.x * radius * sink;
         _pos.y += worldDir.y * radius * sink;
         _pos.z += worldDir.z * radius * sink;
         attachQuat(this._attachQ, Y, worldDir, a.spin);
-        _m.compose(_pos, this._attachQ, this._thingScale(kit, thingSize(kind)));
+        _m.compose(_pos, this._attachQ, this._thingScale(kit));
         mesh.setMatrixAt(count, _m);
         count++;
       }
@@ -678,8 +692,7 @@ export class Renderer {
   }
 
   private _thingMatrix(kind: ThingKind, kit: ThingKit, t: PlacedThing, gy: number): void {
-    const size = THINGS[kind].size;
-    const eulerQ = kit.eulerQ!;
+    const { size, eulerQ } = kit;
     // Kit pieces turn slowly and bob, so they read as "special" from far up the slope.
     const isKit = THINGS[kind].family === 'kit';
     const yaw = isKit && !this._reducedMotion ? t.rot + this._time * 1.6 : t.rot;
@@ -689,18 +702,28 @@ export class Renderer {
       _q.copy(eulerQ).multiply(_qA.setFromAxisAngle(Y, yaw));
     }
     const bob = isKit && !this._reducedMotion ? size * (0.6 + 0.4 * Math.sin(this._time * 3 + t.s)) : 0;
-    _v.set(t.x, gy + kit.restY * size + bob, -t.s);
-    _scaleV.set(kit.scale3[0] * size, kit.scale3[1] * size, kit.scale3[2] * size);
-    _m.compose(_v, _q, _scaleV);
+    if (kit.worldYaw) {
+      const course = this._course!;
+      const drop = groundHeight(course, t.s - 0.5, t.x) - groundHeight(course, t.s + 0.5, t.x);
+      _groundQ.setFromAxisAngle(_xAxis, -Math.atan(drop));
+      _q.premultiply(_groundQ);
+      _v.set(0, kit.restY * size + bob, 0).applyQuaternion(_groundQ);
+      _v.x += t.x;
+      _v.y += gy;
+      _v.z -= t.s;
+    } else {
+      _v.set(t.x, gy + kit.restY * size + bob, -t.s);
+    }
+    _m.compose(_v, _q, this._thingScale(kit));
   }
 
-  private _thingScale(kit: ThingKit, size: number): THREE.Vector3 {
-    return _scaleV.set(kit.scale3[0] * size, kit.scale3[1] * size, kit.scale3[2] * size);
+  private _thingScale({ scale3, size }: ThingKit): THREE.Vector3 {
+    return _scaleV.set(scale3[0] * size, scale3[1] * size, scale3[2] * size);
   }
 
   private _attachPosition(a: Attached, ball: BallState, radius: number, centerY: number): THREE.Vector3 {
     const dir = _worldDir.set(a.dir[0], a.dir[1], a.dir[2]).applyQuaternion(this._ballQ);
-    const sink = THREE.MathUtils.clamp(1 - (radius - a.radiusAtPickup) / (a.radiusAtPickup * (SINK_RATIO - 1)), 0, 1);
+    const sink = attachmentExposure(radius, a.radiusAtPickup);
     _attachPos.set(ball.x, centerY, -ball.s);
     _attachPos.x += dir.x * radius * sink;
     _attachPos.y += dir.y * radius * sink;
@@ -893,17 +916,18 @@ export class Renderer {
         if (run.taken[i] === 1) continue;
         const spec = THINGS[t.kind];
         const isKit = spec.family === 'kit';
-        if (!isKit && !canScoop(radius, t.kind)) continue;
+        const collectible = canScoop(radius, t.kind);
         const gy = groundHeight(course, t.s, t.x);
         const drop = groundHeight(course, t.s - 0.5, t.x) - groundHeight(course, t.s + 0.5, t.x);
-        const pulse = this._reducedMotion ? 1 : 1 + 0.1 * Math.sin(this._time * 5 + i * 1.7);
-        const r = (spec.size * (isKit ? 3.4 : spec.family === 'small' ? 1.8 : 2.2) + 0.1) * pulse;
+        const pulse = this._reducedMotion || !collectible ? 1 : 1 + 0.1 * Math.sin(this._time * 5 + i * 1.7);
+        const modelSize = this._thingKit.get(t.kind)!.size;
+        const r = (Math.max(isKit ? 0.28 : 0.18, modelSize * 0.92) + 0.035) * pulse;
         _ringPos.set(t.x, gy + 0.04, -t.s);
         _ringQuat.setFromAxisAngle(_xAxis, -Math.atan(drop));
         _ringScale.set(r, 1, r);
         _m.compose(_ringPos, _ringQuat, _ringScale);
         mesh.setMatrixAt(n, _m);
-        mesh.setColorAt(n, isKit ? RING_GOLD : RING_BLUE);
+        mesh.setColorAt(n, isKit ? RING_GOLD : collectible ? RING_BLUE : RING_HAZARD);
         n++;
       }
     }
@@ -1005,6 +1029,11 @@ export class Renderer {
 // ----------------------------------------------------------------- helpers
 
 const _spinQ = new THREE.Quaternion();
+
+function attachmentExposure(radius: number, pickedAt: number): number {
+  const startOfSink = 1.45;
+  return THREE.MathUtils.clamp((SINK_RATIO - radius / pickedAt) / (SINK_RATIO - startOfSink), 0, 1);
+}
 
 function attachQuat(out: THREE.Quaternion, up: THREE.Vector3, dir: THREE.Vector3, spin: number): THREE.Quaternion {
   return out.setFromUnitVectors(up, dir).multiply(_spinQ.setFromAxisAngle(dir, spin));
