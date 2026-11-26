@@ -47,7 +47,7 @@ const focusName = (page) => page.evaluate(() => {
 const state = (frame) => frame.evaluate(() => {
   const g = window.__snowball;
   if (!g) return null;
-  return { phase: g.phase, s: g.s, x: g.x, radius: g.radius, sizeStep: g.sizeStep, bumps: g.bumps, paused: g.paused, resultsVisible: g.resultsVisible, tier: g.tier };
+  return { phase: g.phase, s: g.s, x: g.x, radius: g.radius, sizeStep: g.sizeStep, bumps: g.bumps, paused: g.paused, resultsVisible: g.resultsVisible, tier: g.tier, daily: g.daily, seed: g.seed };
 });
 
 async function spread(page) {
@@ -139,14 +139,6 @@ try {
     await page.keyboard.press('ArrowRight');
     await until(async () => (await state(page))?.resultsVisible === true, 60000, 'results card');
     await page.screenshot({ path: `${shots}results.png` });
-    const dev = await spread(page);
-    if (dev <= 0.03 * 255? false : false) {}
-    // canvas painted check
-    const canvasSpread = await page.evaluate(async () => {
-      const c = document.getElementById('view');
-      // sample via toDataURL not available for webgl? use screenshot already; do simple check via bounding
-      return true;
-    });
     // The results card's gear opens the settings in the card itself (it once opened them inside
     // the hidden pause menu, out of sight), and Escape closes them again.
     const again = await focusName(page);
@@ -155,8 +147,14 @@ try {
     const shown = await page.evaluate(() => [...document.querySelectorAll('.results-overlay [role=switch]')]
       .filter((b) => b.getClientRects().length > 0).length);
     if (shown !== 4) fail(`results gear showed ${shown} switches, expected 4`);
+    const sfx = page.getByRole('slider', { name: 'Effects volume' });
+    await sfx.focus();
+    await page.keyboard.press('Home');
+    if (await sfx.inputValue() !== '0') fail('effects volume did not respond to keyboard');
+    await page.getByLabel('Visual effects').selectOption('low');
     await page.keyboard.press('Escape');
-    await page.keyboard.press('ArrowRight');
+    if (await focusName(page) !== 'Settings') fail('settings did not restore focus to its button');
+    await page.keyboard.press('ArrowLeft');
     if ((await focusName(page)) !== again) fail(`focus did not come back to ${again}`);
     console.log(`[speed] results settings OK (${shown} switches)`);
 
@@ -178,6 +176,7 @@ try {
     watch(page, 'phone');
     await page.goto(base);
     await until(() => page.evaluate(() => window.__ready === true), 15000, 'ready');
+    await page.screenshot({ path: `${shots}phone-title.png` });
     await page.touchscreen.tap(195, 500);
     await until(async () => (await state(page))?.phase === 'rolling', 3000, 'tap starts');
     // press and hold on right third steers x positive
@@ -189,6 +188,37 @@ try {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     if (!(st.x > 0)) fail(`phone: hold on right third should steer x positive, got ${st.x}`);
     console.log('[phone] hold right steered x to', st.x.toFixed(2));
+    await context.close();
+  }
+
+  // Daily selection, finish, retry and local best use the same UTC course.
+  {
+    const context = await browser.newContext({ viewport: { width: 850, height: 600 }, locale: 'en-US', permissions: ['clipboard-read', 'clipboard-write'] });
+    const page = await context.newPage();
+    watch(page, 'daily');
+    await page.goto(`${base}?speed=8`);
+    await until(() => page.evaluate(() => window.__ready === true), 15000, 'daily ready');
+    await page.getByRole('button', { name: 'Daily run', exact: true }).click();
+    const start = await until(async () => {
+      const value = await state(page);
+      return value?.phase === 'rolling' && value.daily ? value : null;
+    }, 4000, 'daily rolling');
+    await until(async () => (await state(page))?.resultsVisible === true, 60000, 'daily results');
+    const record = await page.evaluate((day) => JSON.parse(localStorage.getItem('snowballroll:save')).daily[day], start.daily);
+    if (record.attempts !== 1 || record.heightCm <= 0) fail('daily result did not save');
+    await page.getByRole('button', { name: 'Share run' }).click();
+    const shared = await page.evaluate(() => navigator.clipboard.readText());
+    if (!shared.includes(start.daily) || !shared.includes('/5 pieces')) fail('share text misses the challenge or kit');
+    await page.screenshot({ path: `${shots}daily-results.png` });
+    await page.getByRole('button', { name: 'Again' }).click();
+    const retry = await until(async () => {
+      const value = await state(page);
+      return value?.phase === 'rolling' ? value : null;
+    }, 4000, 'daily retry');
+    if (retry.seed !== start.seed || retry.daily !== start.daily) fail('daily retry changed the course');
+    await page.reload();
+    await page.locator('.daily-brief-stats').filter({ hasText: 'Daily best' }).waitFor();
+    console.log(`[daily] saved and shared ${start.daily}, retry kept seed ${start.seed}`);
     await context.close();
   }
 

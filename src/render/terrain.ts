@@ -2,20 +2,14 @@
 // so each surface gets its own material + texture. One draw call per surface.
 import * as THREE from 'three';
 import type { Course, Surface } from '../sim/types.js';
-import { groundHeight, surfaceAt } from '../sim/course-query.js';
+import { surfaceAt } from '../sim/course-query.js';
+import { scenicHeight } from './scenery.js';
 import { makeSparkleTexture, makeTrackTexture, makeSheenTexture } from './textures.js';
 
 const STEP_S = 1;
-const STEP_X = 1;
-const SUN = new THREE.Vector3(0.18, 0.9, 0.4).normalize();
-
-function baseColour(surface: Surface): number {
-  switch (surface) {
-    case 'powder': return 0xf4fbff;
-    case 'packed': return 0xe4ecf4;
-    case 'ice': return 0xd0e7f8;
-  }
-}
+const START_S = -40;
+const SHOULDERS = [1, 2, 3.5, 5.5, 9, 14, 22, 32];
+const SURFACE_COLORS = [new THREE.Color(0xf7fbff), new THREE.Color(0xe2edf2), new THREE.Color(0xa8cada)];
 
 function surfaceIndex(surface: Surface): number {
   switch (surface) {
@@ -27,65 +21,62 @@ function surfaceIndex(surface: Surface): number {
 
 export class Terrain {
   readonly mesh: THREE.Mesh;
-  private readonly _materials: THREE.MeshLambertMaterial[];
+  private readonly _materials: [THREE.MeshLambertMaterial, THREE.MeshLambertMaterial, THREE.MeshPhongMaterial];
+  private readonly _rowBounds: readonly Uint32Array[];
+  private _iceTime = 0;
 
   constructor(course: Course) {
     const halfW = course.halfWidth;
-    const x0 = -halfW - 6;
-    const x1 = halfW + 6;
-    const sStart = -40;
-    const sRows = Math.floor((course.length - sStart) / STEP_S) + 1;
-    const xCols = Math.floor((x1 - x0) / STEP_X) + 1;
-
-    const heights = new Float32Array(sRows * xCols);
-    const kinds = new Uint8Array(sRows * xCols);
-    for (let ri = 0; ri < sRows; ri++) {
-      const s = sStart + ri * STEP_S;
-      for (let ci = 0; ci < xCols; ci++) {
-        const i = ri * xCols + ci;
-        heights[i] = groundHeight(course, s, x0 + ci * STEP_X);
-        kinds[i] = surfaceIndex(surfaceAt(course, s, x0 + ci * STEP_X));
-      }
-    }
+    const lateral = SHOULDERS.slice().reverse().map((d) => -halfW - d);
+    for (let x = -halfW; x < halfW; x++) lateral.push(x);
+    lateral.push(halfW, ...SHOULDERS.map((d) => halfW + d));
+    const sRows = Math.floor((course.length + 20 - START_S) / STEP_S) + 1;
+    const xCols = lateral.length;
 
     const positions = new Float32Array(sRows * xCols * 3);
     const colors = new Float32Array(sRows * xCols * 3);
     const uvs = new Float32Array(sRows * xCols * 2);
     for (let ri = 0; ri < sRows; ri++) {
-      const s = sStart + ri * STEP_S;
+      const s = START_S + ri * STEP_S;
       for (let ci = 0; ci < xCols; ci++) {
         const i = ri * xCols + ci;
-        const x = x0 + ci * STEP_X;
+        const x = lateral[ci]!;
         const v = i * 3;
         positions[v] = x;
-        positions[v + 1] = heights[i]!;
+        positions[v + 1] = scenicHeight(course, s, x);
         positions[v + 2] = -s;
-        const shade = vertexShade(heights, sRows, xCols, ri, ci);
-        const base = new THREE.Color(baseColour(kinds[i] === 0 ? 'powder' : kinds[i] === 1 ? 'packed' : 'ice'));
-        // Baked shading stays gentle: real light does the rest, and snow should read white.
-        const k = THREE.MathUtils.clamp(0.8 + 0.22 * shade, 0.8, 1.02);
-        colors[v] = THREE.MathUtils.clamp(base.r * k, 0, 1);
-        colors[v + 1] = THREE.MathUtils.clamp(base.g * k, 0, 1);
-        colors[v + 2] = THREE.MathUtils.clamp(base.b * k, 0, 1);
-        uvs[i * 2] = s * (1 / 6);
-        uvs[i * 2 + 1] = (x - x0) / (x1 - x0);
+        const over = Math.max(0, Math.abs(x) - halfW);
+        const base = SURFACE_COLORS[over > 0 ? 0 : surfaceIndex(surfaceAt(course, s, x))]!;
+        const softDrifts = Math.sin(s * 0.42 + x * 1.13) * Math.cos(s * 0.12 - x * 1.9);
+        const glow = 0.96 + 0.035 * softDrifts;
+        const shoulder = Math.min(1, over / 3);
+        colors[v] = base.r * glow * (1 - 0.14 * shoulder);
+        colors[v + 1] = base.g * glow * (1 - 0.055 * shoulder);
+        colors[v + 2] = base.b * glow;
+        uvs[i * 2] = s / 5;
+        uvs[i * 2 + 1] = x / 5;
       }
     }
 
     const powderIdx: number[] = [];
     const packedIdx: number[] = [];
     const iceIdx: number[] = [];
+    const indices = [powderIdx, packedIdx, iceIdx];
+    this._rowBounds = indices.map(() => new Uint32Array(sRows));
     for (let ri = 0; ri < sRows - 1; ri++) {
-      const sm = sStart + (ri * STEP_S + (ri + 1) * STEP_S) / 2;
+      const sm = START_S + (ri * STEP_S + (ri + 1) * STEP_S) / 2;
       for (let ci = 0; ci < xCols - 1; ci++) {
-        const xm = x0 + (ci * STEP_X + (ci + 1) * STEP_X) / 2;
-        const surf = surfaceAt(course, sm, xm);
-        const sink = surf === 'powder' ? powderIdx : surf === 'packed' ? packedIdx : iceIdx;
+        const xm = (lateral[ci]! + lateral[ci + 1]!) / 2;
+        const surf = Math.abs(xm) > halfW ? 'powder' : surfaceAt(course, sm, xm);
+        const sink = indices[surfaceIndex(surf)]!;
         const a = ri * xCols + ci;
         const b = a + 1;
         const c = a + xCols;
         const d = c + 1;
         sink.push(a, b, c, b, d, c);
+      }
+      for (let surface = 0; surface < indices.length; surface++) {
+        this._rowBounds[surface]![ri + 1] = indices[surface]!.length;
       }
     }
 
@@ -99,28 +90,48 @@ export class Terrain {
     geometry.addGroup(0, powderIdx.length, 0);
     geometry.addGroup(powderIdx.length, packedIdx.length, 1);
     geometry.addGroup(powderIdx.length + packedIdx.length, iceIdx.length, 2);
+    for (let ri = 0; ri < sRows; ri++) {
+      this._rowBounds[1]![ri]! += powderIdx.length;
+      this._rowBounds[2]![ri]! += powderIdx.length + packedIdx.length;
+    }
 
     const sparkle = makeSparkleTexture();
-    sparkle.repeat.set(120, 20);
     const track = makeTrackTexture();
-    track.repeat.set(133, 1);
+    track.repeat.set(0.72, 1.3);
     const sheen = makeSheenTexture();
-    sheen.repeat.set(40, 1);
+    sheen.repeat.set(0.82, 0.82);
 
     this._materials = [
       new THREE.MeshLambertMaterial({ vertexColors: true, map: sparkle }),
       new THREE.MeshLambertMaterial({ vertexColors: true, map: track }),
-      new THREE.MeshLambertMaterial({ vertexColors: true, map: sheen }),
+      new THREE.MeshPhongMaterial({
+        vertexColors: true, map: sheen, emissive: 0x386a91, emissiveIntensity: 0.08,
+        specular: 0xa5c9d0, shininess: 50,
+      }),
     ];
 
     this.mesh = new THREE.Mesh(geometry, this._materials);
     this.mesh.frustumCulled = false;
   }
 
+  /** Draw only longitudinal rows in the fog volume while keeping one call per surface. */
+  setWindow(from: number, to: number): void {
+    const last = this._rowBounds[0]!.length - 1;
+    const firstRow = Math.max(0, Math.min(last, Math.floor((from - START_S) / STEP_S)));
+    const lastRow = Math.max(0, Math.min(last, Math.ceil((to - START_S) / STEP_S)));
+    const groups = this.mesh.geometry.groups;
+    for (let i = 0; i < groups.length; i++) {
+      const group = groups[i]!;
+      const bounds = this._rowBounds[i]!;
+      group.start = bounds[firstRow]!;
+      group.count = bounds[lastRow]! - group.start;
+    }
+  }
+
   setIceSheen(dt: number, reducedMotion: boolean): void {
     if (reducedMotion) return;
-    const map = this._materials[2]!.map;
-    if (map) map.offset.x += dt * 0.06;
+    this._iceTime += dt;
+    this._materials[2].emissiveIntensity = 0.08 + 0.04 * Math.sin(this._iceTime * 0.78);
   }
 
   dispose(): void {
@@ -132,29 +143,19 @@ export class Terrain {
   }
 }
 
-// Height-field normal for shade baking. World axes: x right, y up, z = -s (downhill is -z).
-function vertexShade(heights: Float32Array, sRows: number, xCols: number, ri: number, ci: number): number {
-  const eps = 1;
-  const h = (r: number, c: number) => heights[Math.min(sRows - 1, Math.max(0, r)) * xCols + Math.min(xCols - 1, Math.max(0, c))]!;
-  const dhDs = (h(ri + eps, ci) - h(ri - eps, ci)) / (2 * eps);
-  const dhDx = (h(ri, ci + eps) - h(ri, ci - eps)) / (2 * eps);
-  const normal = new THREE.Vector3(-dhDx, 1, dhDs).normalize();
-  return normal.dot(SUN);
-}
-
 function computeNormals(positions: Float32Array, sRows: number, xCols: number): THREE.BufferAttribute {
   const normals = new Float32Array(sRows * xCols * 3);
   const tmp = new THREE.Vector3();
   for (let ri = 0; ri < sRows; ri++) {
     for (let ci = 0; ci < xCols; ci++) {
-      const base = ri * xCols * 3;
-      const v = base + ci * 3;
-      const y = positions[v + 1]!;
-      const right = positions[base + Math.min(ci + 1, xCols - 1) * 3 + 1]! - y;
-      const down = positions[(Math.min(ri + 1, sRows - 1) * xCols + ci) * 3 + 1]! - y;
-      const dx = new THREE.Vector3(1, right, 0);
-      const dz = new THREE.Vector3(0, down, -1);
-      tmp.crossVectors(dx, dz).normalize();
+      const v = (ri * xCols + ci) * 3;
+      const left = (ri * xCols + Math.max(ci - 1, 0)) * 3;
+      const right = (ri * xCols + Math.min(ci + 1, xCols - 1)) * 3;
+      const up = (Math.max(ri - 1, 0) * xCols + ci) * 3;
+      const down = (Math.min(ri + 1, sRows - 1) * xCols + ci) * 3;
+      const dx = (positions[right + 1]! - positions[left + 1]!) / (positions[right]! - positions[left]!);
+      const dz = (positions[down + 1]! - positions[up + 1]!) / (positions[down + 2]! - positions[up + 2]!);
+      tmp.set(-dx, 1, -dz).normalize();
       normals[v]! = tmp.x;
       normals[v + 1]! = tmp.y;
       normals[v + 2]! = tmp.z;

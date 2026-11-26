@@ -1,0 +1,50 @@
+{
+  "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
+  "name": "snowball-daily",
+  "post": {
+    "dir": "dist/client",
+    "entrypoints": {
+      "default": {
+        "inline": true,
+        "entry": "splash.html",
+        "height": "regular"
+      },
+      "game": {
+        "entry": "game.html"
+      }
+    }
+  },
+  "server": {
+    "dir": "dist/server",
+    "entry": "index.cjs"
+  },
+  "permissions": {
+    "reddit": {
+      "enable": true
+    },
+    "redis": true
+  },
+  "menu": {
+    "items": [
+      {
+        "label": "Create today's Snowball Roll challenge",
+        "description": "Post the UTC daily slope, or open its existing post",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/create-daily"
+      }
+    ]
+  },
+  "scheduler": {
+    "tasks": {
+      "post-daily": {
+        "endpoint": "/internal/scheduler/post-daily",
+        "cron": "0,10 0 * * *"
+      }
+    }
+  },
+  "scripts": {
+    "dev": "vite build --watch",
+    "build": "npm run build"
+  }
+}

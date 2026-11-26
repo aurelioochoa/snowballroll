@@ -6,6 +6,8 @@ import { ICONS, HOWTO } from './icons.js';
 import type { StringKey } from '../i18n/index.js';
 import type { Save } from '../save/save.js';
 import type { RunResult } from '../sim/types.js';
+import type { DailyChallenge } from '../daily.js';
+import { displayDay, goalLabel, renderDailyResults, type DailyRunView } from './daily-view.js';
 
 export interface UiCallbacks {
   onFirstInput: () => void;
@@ -17,6 +19,8 @@ export interface UiCallbacks {
   onContextRebuild: () => void;
   /** The big start button (any key or a tap anywhere on the start screen also starts). */
   onStart: () => void;
+  onAlternateStart: () => void;
+  onHome: () => void;
   /** Any button press, for its click sound. */
   onTap: () => void;
 }
@@ -44,6 +48,13 @@ export class Ui {
   private gaugeStep = -1;
   private gaugePct = -1;
   private gaugeCm = -1;
+  private routeProgress: HTMLProgressElement;
+  private dailyDate: HTMLTimeElement;
+  private dailyGoal: HTMLElement;
+  private dailyStats: HTMLElement;
+  private dailyStatus: HTMLElement;
+  private playBtn: HTMLButtonElement;
+  private alternateBtn: HTMLButtonElement;
   private toastEl: HTMLElement;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private areaEl: HTMLElement;
@@ -76,8 +87,8 @@ export class Ui {
     // just presses something.
     this.start = document.createElement('div');
     this.start.className = 'start-screen';
-    this.title = document.createElement('div');
-    this.title.className = 'panel glass title-panel';
+    this.title = document.createElement('h1');
+    this.title.className = 'title-panel';
     this.title.textContent = t('title');
     this.start.appendChild(this.title);
 
@@ -114,11 +125,39 @@ export class Ui {
     steer.appendChild(steerTouch);
     howto.appendChild(steer);
 
-    const playBtn = this.makeBtn(t('play'), 'btn-primary play-btn', ICONS.play);
-    playBtn.setAttribute('aria-label', t('play') || 'Play');
-    howto.appendChild(playBtn);
+    this.playBtn = this.makeBtn(t('play'), 'btn-primary play-btn', ICONS.play);
+    this.playBtn.addEventListener('click', callbacks.onStart);
+    this.alternateBtn = this.makeBtn(t('daily'), 'btn-secondary alternate-btn', '');
+    this.alternateBtn.addEventListener('click', callbacks.onAlternateStart);
+    const startGear = this.makeIconBtn('settings', t('settings'), ICONS.gear);
+    startGear.addEventListener('click', () => {
+      callbacks.onPauseToggle();
+      this.toggleSettings(true, this.pauseMenuEl, settingsBtn);
+    });
+    const dailyBrief = document.createElement('section');
+    dailyBrief.className = 'daily-brief';
+    const dailyHeading = document.createElement('div');
+    dailyHeading.className = 'daily-brief-heading';
+    const dailyTitle = document.createElement('strong');
+    dailyTitle.textContent = t('daily');
+    this.dailyDate = document.createElement('time');
+    dailyHeading.append(dailyTitle, this.dailyDate);
+    this.dailyGoal = document.createElement('p');
+    this.dailyGoal.className = 'daily-brief-goal';
+    this.dailyStats = document.createElement('p');
+    this.dailyStats.className = 'daily-brief-stats';
+    this.dailyStatus = document.createElement('p');
+    this.dailyStatus.className = 'daily-status';
+    this.dailyStatus.setAttribute('role', 'status');
+    dailyBrief.append(dailyHeading, this.dailyGoal, this.dailyStats, this.dailyStatus);
+    howto.prepend(dailyBrief);
+    const startActions = document.createElement('div');
+    startActions.className = 'start-actions';
+    startActions.append(this.playBtn, this.alternateBtn, startGear);
+    howto.appendChild(startActions);
     this.start.appendChild(howto);
     this.start.addEventListener('pointerdown', (e) => {
+      if ((e.target as HTMLElement | null)?.closest?.('button')) return;
       e.preventDefault();
       callbacks.onStart();
     });
@@ -192,6 +231,12 @@ export class Ui {
     gauge.appendChild(bar);
     gauge.appendChild(this.gaugeHeight);
     middle.appendChild(gauge);
+    this.routeProgress = document.createElement('progress');
+    this.routeProgress.className = 'route-progress';
+    this.routeProgress.max = 100;
+    this.routeProgress.value = 0;
+    this.routeProgress.setAttribute('aria-label', t('routeProgress'));
+    middle.appendChild(this.routeProgress);
     this.hud.appendChild(this.pauseBtn);
     this.hud.appendChild(middle);
     this.hud.appendChild(this.muteBtn);
@@ -287,6 +332,26 @@ export class Ui {
 
   showTitle(on: boolean): void {
     this.start.classList.toggle('title-hidden', !on);
+  }
+
+  setDailyBrief(challenge: DailyChallenge, primaryDaily: boolean, bestHeightCm: number | undefined, streak: number, status: 'loadingDaily' | 'dailyUnavailable' | null): void {
+    this.start.classList.toggle('daily-primary', primaryDaily);
+    this.dailyDate.dateTime = challenge.day;
+    this.dailyDate.textContent = displayDay(challenge.day);
+    this.dailyGoal.textContent = goalLabel(challenge);
+    this.dailyStats.textContent = bestHeightCm === undefined ? '' : [
+      t('dailyBest', { height: formatHeight(bestHeightCm / 100, 2) }),
+      streak > 0 ? t('dailyStreak', { count: streak }) : '',
+    ].filter(Boolean).join(' · ');
+    this.dailyStatus.textContent = status ? t(status) : '';
+    this.playBtn.querySelector('span')!.textContent = t(primaryDaily ? 'daily' : 'play');
+    this.alternateBtn.querySelector('span')!.textContent = t(primaryDaily ? 'freeRoll' : 'daily');
+    this.playBtn.disabled = status === 'loadingDaily';
+  }
+
+  setRouteProgress(ratio: number): void {
+    const percent = Math.round(Math.min(1, Math.max(0, ratio)) * 100);
+    if (this.routeProgress.value !== percent) this.routeProgress.value = percent;
   }
 
   /** The steering coach; `dir` lights the chevron the kid is steering towards. */
@@ -385,13 +450,13 @@ export class Ui {
     }
   }
 
-  showResults(on: boolean, result?: RunResult, newBest?: boolean): void {
+  showResults(on: boolean, result?: RunResult, newBest?: boolean, daily?: DailyRunView): void {
     this.resultsOverlay.classList.toggle('hidden', !on);
     if (on) {
       this.settingsOpen = false;
       this.settingsEl.classList.add('hidden');
     }
-    if (on && result) this.renderResults(result, !!newBest);
+    if (on && result) this.renderResults(result, !!newBest, daily);
   }
 
   showContextLost(on: boolean): void {
@@ -464,6 +529,51 @@ export class Ui {
       this.save.gentle = v;
       this.callbacks.onSettingsChange(this.save);
     });
+    const rule = document.createElement('p');
+    rule.className = 'setting-note';
+    rule.textContent = t('dailyRule');
+    container.appendChild(rule);
+
+    const addLevel = (label: StringKey, key: 'sfxLevel' | 'musicLevel') => {
+      const row = document.createElement('label');
+      row.className = 'setting-control';
+      const name = document.createElement('span');
+      name.textContent = t(label);
+      const slider = document.createElement('input');
+      slider.type = 'range';
+      slider.min = '0';
+      slider.max = '100';
+      slider.value = String((this.save[key] ?? 1) * 100);
+      slider.addEventListener('input', () => {
+        this.save[key] = slider.valueAsNumber / 100;
+        this.callbacks.onSettingsChange(this.save);
+      });
+      row.append(name, slider);
+      container.appendChild(row);
+    };
+    addLevel('sfxVolume', 'sfxLevel');
+    addLevel('musicVolume', 'musicLevel');
+
+    const effects = document.createElement('label');
+    effects.className = 'setting-control';
+    const name = document.createElement('span');
+    name.textContent = t('fx');
+    const select = document.createElement('select');
+    for (const [value, label] of [['auto', 'fxAuto'], ['low', 'fxLow'], ['high', 'fxHigh']] as const) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = t(label);
+      select.appendChild(option);
+    }
+    select.value = this.save.effects ?? 'auto';
+    select.addEventListener('change', () => {
+      const level = select.value;
+      if (level !== 'auto' && level !== 'low' && level !== 'high') return;
+      this.save.effects = level;
+      this.callbacks.onSettingsChange(this.save);
+    });
+    effects.append(name, select);
+    container.appendChild(effects);
   }
 
   /**
@@ -500,9 +610,16 @@ export class Ui {
     this.updateMute(save.muted);
   }
 
-  private renderResults(result: RunResult, newBest: boolean): void {
+  private renderResults(result: RunResult, newBest: boolean, daily?: DailyRunView): void {
     const card = this.resultsCard;
     card.innerHTML = '';
+    card.classList.toggle('daily-results-card', !!daily);
+    if (daily) {
+      const heading = document.createElement('h2');
+      heading.className = 'daily-results-title';
+      heading.textContent = `${t('daily')} · ${displayDay(daily.challenge.day)}`;
+      card.appendChild(heading);
+    }
     if (newBest) {
       const flag = document.createElement('div');
       flag.className = 'flag';
@@ -525,7 +642,7 @@ export class Ui {
     }
     const heightEl = document.createElement('div');
     heightEl.className = 'results-height';
-    heightEl.textContent = formatHeight(result.height);
+    heightEl.textContent = formatHeight(result.height, daily ? 2 : 1);
     card.appendChild(heightEl);
 
     // Scale row (§8): the kid's snowman drawn to scale beside things they know.
@@ -562,11 +679,15 @@ export class Ui {
     againBtn.addEventListener('click', () => this.callbacks.onRestart());
     card.appendChild(againBtn);
 
+    if (daily) card.appendChild(renderDailyResults(daily));
+
     const gearBtn = this.makeIconBtn('settings', t('settings'), ICONS.gear);
     gearBtn.addEventListener('click', () => this.toggleSettings(undefined, card, gearBtn));
     const gearWrap = document.createElement('div');
-    gearWrap.style.textAlign = 'center';
-    gearWrap.appendChild(gearBtn);
+    gearWrap.className = 'result-footer';
+    const backBtn = this.makeBtn(t('back'), 'btn-secondary', ICONS.back);
+    backBtn.addEventListener('click', this.callbacks.onHome);
+    gearWrap.append(gearBtn, backBtn);
     card.appendChild(gearWrap);
 
     card.setAttribute('aria-label', t('heightLabel', { height: formatHeight(result.height) }));
@@ -589,7 +710,7 @@ export class Ui {
         // Only buttons that are rendered: focus() on one inside the closed settings panel does
         // nothing, which left ArrowDown stuck on Settings and never wrapping to Keep rolling.
         const focusable = ([...overlay.querySelectorAll('button')] as HTMLElement[])
-          .filter((b) => b.getClientRects().length > 0);
+          .filter((b) => !b.matches(':disabled') && b.getClientRects().length > 0);
         const idx = focusable.indexOf(document.activeElement as HTMLElement);
         let next = idx;
         if (e.key === 'ArrowDown' || e.key === 'ArrowRight') next = (idx + 1) % focusable.length;

@@ -1,7 +1,8 @@
 // Snowman assembly drawing (§8). Pooled meshes whose visibility/matrices are set every frame;
 // nothing is added or removed after construction, so the draw call count stays fixed.
 import * as THREE from 'three';
-import type { KitSet, HatStyle, SnowmanRecord } from '../sim/types.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { KitSet, HatStyle } from '../sim/types.js';
 import { SNOWMAN_BODY_RATIO, SNOWMAN_HEAD_RATIO } from '../sim/constants.js';
 import { makeThingKit } from './thing-geometries.js';
 
@@ -36,12 +37,11 @@ export interface SnowmanFrame {
 
 export class SnowmanDrawer {
   private readonly _scene: THREE.Scene;
-  private readonly _matWhite = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  private readonly _matWhite = new THREE.MeshPhongMaterial({
+    vertexColors: true, emissive: 0x0d1823, specular: 0x39566b, shininess: 19,
+  });
   private readonly _matBlack = new THREE.MeshLambertMaterial({ color: BLACK });
   private readonly _matOrange = new THREE.MeshLambertMaterial({ color: ORANGE });
-  private readonly _matBrown = new THREE.MeshLambertMaterial({ color: BROWN });
-  private readonly _matTeal = new THREE.MeshLambertMaterial({ color: TEAL });
-  private readonly _matRed = new THREE.MeshLambertMaterial({ color: RED });
   // Only geometry painted with a colour attribute may use vertexColors; a plain sphere would read as black.
   private readonly _matPainted = new THREE.MeshLambertMaterial({ vertexColors: true });
 
@@ -54,35 +54,57 @@ export class SnowmanDrawer {
   private readonly _scarf: THREE.Mesh;
   private readonly _hat: THREE.Mesh;
   private readonly _robin: THREE.Mesh;
-  private readonly _flag: THREE.Mesh;
   private readonly _earlier: THREE.InstancedMesh; // base spheres
   private readonly _earlierHats: Map<HatStyle, THREE.InstancedMesh> = new Map();
   private readonly _earlierFlag: THREE.Mesh;
   private readonly _slots: { active: boolean; start: number; mesh: THREE.Mesh; kind: 'carrot' | 'stick' | 'scarf' | 'hat'; side?: number }[];
-  private readonly _q = new THREE.Quaternion();
 
   constructor(scene: THREE.Scene, hatStyle: HatStyle) {
     this._scene = scene;
-    const midGeo = new THREE.SphereGeometry(1, 20, 14);
-    const headGeo = new THREE.SphereGeometry(1, 20, 14);
+    const midGeo = packedSnow(24, 16);
+    const headGeo = packedSnow(24, 16);
     const faceGeo = new THREE.SphereGeometry(0.25, 8, 6);
     const carrotGeo = new THREE.CylinderGeometry(0, 0.26, 1, 8);
-    const stickGeo = new THREE.CylinderGeometry(0.09, 0.09, 1, 6);
-    const scarfGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.22, 16, 1, true);
-    const earlierGeo = new THREE.SphereGeometry(1, 16, 12);
+    const stickGeo = toolGeometry([
+      { geometry: new THREE.CylinderGeometry(0.055, 0.11, 1, 6), color: BROWN },
+      { geometry: new THREE.CylinderGeometry(0.045, 0.072, 0.43, 5).rotateZ(-0.71).translate(0.12, 0.31, 0), color: 0x947454 },
+    ]);
+    const scarfGeo = toolGeometry([
+      { geometry: new THREE.CylinderGeometry(0.53, 0.55, 0.26, 24), color: TEAL },
+      { geometry: new THREE.CylinderGeometry(0.534, 0.54, 0.041, 24).translate(0, 0.063, 0), color: 0xf2ce85 },
+      { geometry: new THREE.BoxGeometry(0.14, 0.48, 0.033).rotateZ(-0.17).translate(-0.28, -0.24, -0.46), color: 0x378d88 },
+      { geometry: new THREE.BoxGeometry(0.105, 0.37, 0.034).rotateZ(0.32).translate(-0.43, -0.17, -0.38), color: TEAL },
+      { geometry: new THREE.BoxGeometry(0.14, 0.038, 0.036).rotateZ(-0.17).translate(-0.316, -0.421, -0.46), color: 0xf2ce85 },
+    ]);
+    const earlierGeo = packedSnow(16, 12);
 
     this._mid = new THREE.Mesh(midGeo, this._matWhite);
     this._head = new THREE.Mesh(headGeo, this._matWhite);
     this._face = new THREE.InstancedMesh(faceGeo, this._matBlack, 12);
     this._carrot = new THREE.Mesh(carrotGeo, this._matOrange);
-    this._stickL = new THREE.Mesh(stickGeo, this._matBrown);
-    this._stickR = new THREE.Mesh(stickGeo, this._matBrown);
-    this._scarf = new THREE.Mesh(scarfGeo, this._matTeal);
+    this._stickL = new THREE.Mesh(stickGeo, this._matPainted);
+    this._stickR = new THREE.Mesh(stickGeo, this._matPainted);
+    this._scarf = new THREE.Mesh(scarfGeo, this._matPainted);
     this._hat = new THREE.Mesh(makeThingKit('hat', hatStyle).geometry, this._matPainted);
-    this._robin = new THREE.Mesh(new THREE.BufferGeometry(), this._matPainted);
-    this._flag = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.35, 0.02), this._matRed);
+    this._robin = new THREE.Mesh(toolGeometry([
+      { geometry: new THREE.SphereGeometry(0.17, 8, 6).scale(1.2, 0.94, 0.9), color: GREY },
+      { geometry: new THREE.SphereGeometry(0.12, 8, 6).translate(0.08, -0.035, -0.095), color: RED_BREAST },
+      { geometry: new THREE.SphereGeometry(0.10, 8, 6).translate(0.12, 0.12, -0.06), color: 0x52677b },
+      { geometry: new THREE.ConeGeometry(0.034, 0.12, 5).rotateZ(-Math.PI / 2).translate(0.24, 0.11, -0.07), color: 0xefb451 },
+      { geometry: new THREE.SphereGeometry(0.024, 6, 4).translate(0.16, 0.14, -0.147), color: BLACK },
+      { geometry: new THREE.ConeGeometry(0.058, 0.2, 5).rotateZ(Math.PI * 0.42).translate(-0.225, 0.036, 0.035), color: 0x485c70 },
+    ]), this._matPainted);
     this._earlier = new THREE.InstancedMesh(earlierGeo, this._matWhite, 18);
-    this._earlierFlag = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.3, 0.02), this._matRed);
+    const pennant = new THREE.BufferGeometry();
+    pennant.setAttribute('position', new THREE.Float32BufferAttribute([
+      0, 0.07, 0, 0.23, 0.045, 0, 0, 0.2, 0,
+      0, 0.2, 0, 0.23, 0.045, 0, 0, 0.07, 0,
+    ], 3));
+    pennant.computeVertexNormals();
+    this._earlierFlag = new THREE.Mesh(toolGeometry([
+      { geometry: new THREE.CylinderGeometry(0.01, 0.012, 0.36, 5).translate(0, 0.02, 0), color: BROWN },
+      { geometry: pennant, color: RED },
+    ]), this._matPainted);
 
     this._slots = [
       { active: false, start: 0.62, mesh: this._carrot, kind: 'carrot' },
@@ -92,59 +114,12 @@ export class SnowmanDrawer {
       { active: false, start: 1.0, mesh: this._hat, kind: 'hat' },
     ];
 
-    [this._mid, this._head, this._carrot, this._stickL, this._stickR, this._scarf, this._hat, this._robin, this._flag, this._earlierFlag]
+    [this._mid, this._head, this._carrot, this._stickL, this._stickR, this._scarf, this._hat, this._robin, this._earlierFlag]
       .forEach((m) => { m.visible = false; scene.add(m); });
     this._face.visible = false;
     this._earlier.visible = false;
     scene.add(this._face, this._earlier);
 
-    // Robin: body + breast + head.
-    const robinGeo = this._robin.geometry as THREE.BufferGeometry;
-    this._mergeInto(robinGeo, [
-      { geom: new THREE.SphereGeometry(0.18, 6, 4), color: GREY, ox: 0, oy: 0, oz: 0 },
-      { geom: new THREE.SphereGeometry(0.12, 6, 4), color: RED_BREAST, ox: 0.14, oy: -0.08, oz: -0.1 },
-      { geom: new THREE.SphereGeometry(0.1, 6, 4), color: 0x5d6d7e, ox: 0.22, oy: 0.08, oz: -0.18 },
-    ]);
-  }
-
-  private _mergeInto(target: THREE.BufferGeometry, parts: { geom: THREE.BufferGeometry; color: number; ox: number; oy: number; oz: number }[]): void {
-    let total = 0;
-    for (const p of parts) total += p.geom.getAttribute('position')!.count;
-    const pos = new Float32Array(total * 3);
-    const nrm = new Float32Array(total * 3);
-    const col = new Float32Array(total * 3);
-    const idx: number[] = [];
-    let vo = 0;
-    const c = new THREE.Color();
-    for (const p of parts) {
-      const g = p.geom;
-      const posAttr = g.getAttribute('position')!;
-      const nrmAttr = g.getAttribute('normal')!;
-      const nc = posAttr.count;
-      const m = new THREE.Matrix4().makeTranslation(p.ox, p.oy, p.oz);
-      const posArr = posAttr.array as unknown as Float32Array;
-      const nrmArr = nrmAttr.array as unknown as Float32Array;
-      for (let i = 0; i < nc; i++) {
-        const v = new THREE.Vector3(posArr[i * 3], posArr[i * 3 + 1], posArr[i * 3 + 2]).applyMatrix4(m);
-        pos[vo * 3] = v.x;
-        pos[vo * 3 + 1] = v.y;
-        pos[vo * 3 + 2] = v.z;
-        const n = new THREE.Vector3(nrmArr[i * 3], nrmArr[i * 3 + 1], nrmArr[i * 3 + 2]).applyMatrix4(m).normalize();
-        nrm[vo * 3] = n.x;
-        nrm[vo * 3 + 1] = n.y;
-        nrm[vo * 3 + 2] = n.z;
-        c.set(p.color);
-        col[vo * 3] = c.r;
-        col[vo * 3 + 1] = c.g;
-        col[vo * 3 + 2] = c.b;
-        idx.push(vo);
-        vo++;
-      }
-    }
-    target.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    target.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
-    target.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    target.setIndex(idx);
   }
 
   update(frame: SnowmanFrame): void {
@@ -320,7 +295,6 @@ export class SnowmanDrawer {
     this._scarf.visible = false;
     this._hat.visible = false;
     this._robin.visible = false;
-    this._flag.visible = false;
     this._earlier.visible = false;
     this._earlier.count = 0;
     this._earlierFlag.visible = false;
@@ -328,6 +302,51 @@ export class SnowmanDrawer {
   }
 
 
+  dispose(): void {
+    const meshes = [this._mid, this._head, this._carrot, this._stickL, this._stickR, this._scarf, this._hat, this._robin,
+      this._earlierFlag, this._face, this._earlier, ...this._earlierHats.values()];
+    this._scene.remove(...meshes);
+    const geometries = new Set(meshes.map((mesh) => mesh.geometry));
+    const materials = new Set(meshes.map((mesh) => mesh.material as THREE.Material));
+    for (const mesh of meshes) if (mesh instanceof THREE.InstancedMesh) mesh.dispose();
+    for (const geometry of geometries) geometry.dispose();
+    for (const material of materials) material.dispose();
+  }
+}
+
+function toolGeometry(parts: { geometry: THREE.BufferGeometry; color: number }[]): THREE.BufferGeometry {
+  const color = new THREE.Color();
+  const geometries = parts.map(({ geometry, color: tint }) => {
+    const mesh = geometry.index ? geometry.toNonIndexed() : geometry;
+    if (mesh !== geometry) geometry.dispose();
+    mesh.deleteAttribute('uv');
+    color.set(tint);
+    const colors = new Float32Array(mesh.getAttribute('position').count * 3);
+    for (let i = 0; i < colors.length; i += 3) color.toArray(colors, i);
+    mesh.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    return mesh;
+  });
+  const merged = mergeGeometries(geometries)!;
+  for (const geometry of geometries) geometry.dispose();
+  return merged;
+}
+
+function packedSnow(width: number, height: number): THREE.BufferGeometry {
+  const snow = new THREE.SphereGeometry(1, width, height);
+  const position = snow.getAttribute('position');
+  const colors = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+    const grain = Math.sin(x * 12 + z * 6) * Math.cos(z * 13 + y * 11) * Math.sin(y * 8 - x * 2);
+    const size = 1 + grain * 0.019;
+    position.setXYZ(i, x * size, y * size, z * size);
+    colors[i * 3] = 0.92 + grain * 0.045;
+    colors[i * 3 + 1] = 0.96 + grain * 0.028;
+    colors[i * 3 + 2] = 0.99;
+  }
+  snow.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  snow.computeVertexNormals();
+  return snow;
 }
 
 /** 0 → 1 with a small overshoot, so a ball pops on rather than sliding in. */

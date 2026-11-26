@@ -1,18 +1,19 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { Course, RunState, BallState, RunEvent, SnowmanRecord, KitSet, HatStyle, ThingKind, Surface, Phase, Attached, PlacedThing } from '../sim/types.js';
-import { KIT_PIECES } from '../sim/types.js';
-import { groundHeight, surfaceAt, stretchAt } from '../sim/course-query.js';
+import type { Course, RunState, BallState, RunEvent, SnowmanRecord, ThingKind, Attached, PlacedThing } from '../sim/types.js';
+import { groundHeight, surfaceAt } from '../sim/course-query.js';
 import { THINGS, THING_KINDS, canScoop } from '../sim/things.js';
 import { SINK_RATIO, MAX_ATTACHED, SNOWMAN_BODY_RATIO, SNOWMAN_HEAD_RATIO, START_SPEED, MAX_SPEED } from '../sim/constants.js';
 import { makeThingKit } from './thing-geometries.js';
 import type { ThingKit } from './thing-geometries.js';
 import { Terrain } from './terrain.js';
-import { Forest } from './scenery.js';
+import { Forest, makeCourseDressing } from './scenery.js';
 import { Effects } from './effects.js';
 import { SnowmanDrawer } from './snowman.js';
 import type { SnowmanFrame, SnowmanInstance } from './snowman.js';
-import { makeSkyTexture } from './textures.js';
+import { MountainSky } from './sky.js';
+import type { Daylight } from './sky.js';
+import { makeShadowTexture } from './textures.js';
 
 const DIST_PER_RADIUS = 22;
 const DIST_MIN = 2.6;
@@ -27,7 +28,8 @@ const HIDDEN_SNOWMAN: SnowmanFrame = {
 };
 const FOG_NEAR = 40;
 const FOG_FAR = 240;
-const TIER_SCALE = [1, 1, 0.75];
+const TIER_SCALE = [1, 0.85, 0.69];
+const TIER_PARTICLES = [1, 0.76, 0.46];
 const FLIGHT_DURATION = 0.4;
 const Y = new THREE.Vector3(0, 1, 0);
 const _m = new THREE.Matrix4();
@@ -57,6 +59,10 @@ const _ringScale = new THREE.Vector3();
 const RING_BLUE = new THREE.Color(0x1f9dff);
 const RING_GOLD = new THREE.Color(0xffb800);
 const MAX_RINGS = 160;
+const BEHIND_METRES = 95;
+const AHEAD_METRES = 252;
+
+export type EffectsLevel = 'auto' | 'low' | 'high';
 
 /** What the snowman assembly just did this frame, for sound and sparkle. */
 export type AssemblyCue = 'body' | 'head' | 'face' | 'carrot' | 'sticks' | 'scarf' | 'hat' | 'done';
@@ -70,7 +76,6 @@ const CUES: readonly { at: number; cue: AssemblyCue }[] = [
 export interface Flight {
   thingId: number;
   kind: ThingKind;
-  match: number;
   from: THREE.Vector3;
   slopeQ: THREE.Quaternion;
   t: number;
@@ -90,7 +95,13 @@ export class Renderer {
   private _tier = 0;
   private _fpsTime = 0;
   private _fpsFrames = 0;
-  private _antialias = true;
+  private _fastWindows = 0;
+  private _viewportWidth = 1;
+  private _viewportHeight = 1;
+  private _devicePixelRatio = 1;
+  private _effectsLevel: EffectsLevel = 'auto';
+  private _daylight: Daylight | null = null;
+  private readonly _sky = new MountainSky();
   private _reducedMotion = false;
   private _gallery = false;
 
@@ -98,6 +109,7 @@ export class Renderer {
   private _meadow: SnowmanRecord[] = [];
   private _terrain: Terrain | null = null;
   private _forest: Forest | null = null;
+  private _dressing: ReturnType<typeof makeCourseDressing> = null;
   private _ramp: THREE.Mesh | null = null;
   private _thingMesh = new Map<ThingKind, THREE.InstancedMesh>();
   private _thingKit = new Map<ThingKind, ThingKit>();
@@ -107,7 +119,10 @@ export class Renderer {
   private _shadows: THREE.InstancedMesh;
   private _shadowTreeIds: number[] = [];
   private _shadowBallIdx = 0;
-  private _shadowMat = new THREE.MeshBasicMaterial({ color: 0x2a3a4a, opacity: 0.5, transparent: true, depthWrite: false });
+  private _shadowMat = new THREE.MeshBasicMaterial({
+    color: 0x21384b, map: makeShadowTexture(), opacity: 0.55, transparent: true, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  });
 
   private _ball: THREE.Mesh;
   private _trailMesh: THREE.InstancedMesh;
@@ -130,14 +145,13 @@ export class Renderer {
   private _nudge = new THREE.Vector3();
   private _stepEase = 1;
 
-  private _firstFrame = true;
-
   private _onLost: (() => void) | null = null;
   private _onLostCtx = () => { this._contextLost(); };
   private _onRestore = () => { this._contextRestored(); };
 
-  private readonly _flightMatched = new Set<string>();
+  private readonly _flightMatched = new Set<Attached>();
   private _flights: Flight[] = [];
+  private readonly _snowmanFrame: SnowmanFrame = { ...HIDDEN_SNOWMAN };
 
   /** Assembly cues crossed during the last render() call. Read by the game loop. */
   readonly cues: AssemblyCue[] = [];
@@ -162,20 +176,21 @@ export class Renderer {
 
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.Fog(0xd8efff, FOG_NEAR, FOG_FAR);
-    this.scene.background = makeSkyTexture();
+    this.scene.add(this._sky.mesh);
 
     // three.js Lambert divides by π, so white snow needs about π of light to read white.
     this.hemi = new THREE.HemisphereLight(0xeef8ff, 0xc4d6ea, 2.3);
     this.scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xfff4e6, 2.1);
-    // High, slightly behind the camera and to the right, so both banks catch light.
-    this.sun.position.set(6, 30, 16);
+    // High on the forward left, to rim the snowball and give the piste a clear light direction.
+    this.sun.position.set(-24, 35, -16);
     this.scene.add(this.sun);
     this.scene.add(this.sun.target);
 
     this.effects = new Effects();
     this.effects.setFog(FOG_NEAR, FOG_FAR);
     this.scene.add(this.effects.glitter, this.effects.sparkles, this.effects.planes, this.effects.snowfall);
+    this.setDaylight('alpine');
 
     // Rings on the snow under everything the ball can scoop up right now (blue) and under the
     // kit pieces (gold): "roll into the circles" needs no words, and when the ball grows a
@@ -189,7 +204,7 @@ export class Renderer {
     this._rings.renderOrder = 2;
     this.scene.add(this._rings);
 
-    const shadowGeo = new THREE.CircleGeometry(0.5, 12);
+    const shadowGeo = new THREE.CircleGeometry(0.5, 20);
     shadowGeo.rotateX(-Math.PI / 2);
     this._shadows = new THREE.InstancedMesh(shadowGeo, this._shadowMat, 1);
     this.scene.add(this._shadows);
@@ -205,16 +220,19 @@ export class Renderer {
       const vy = pos.getY(i);
       const vz = pos.getZ(i);
       const lump = 0.6 * Math.sin(vx * 5.1 + vy * 1.7) * Math.cos(vz * 4.3 - vx * 2.2) + 0.4 * Math.sin(vy * 7.3 + vz * 3.1);
-      const k = 1 + 0.05 * lump;
+      const grain = Math.sin(vx * 39 + vy * 29) * Math.cos(vz * 33 + vx * 14);
+      const k = 1 + 0.036 * lump + 0.011 * grain;
       pos.setXYZ(i, vx * k, vy * k, vz * k);
-      const shade = 0.93 + 0.07 * (lump * 0.5 + 0.5);
-      colours[i * 3] = shade * 0.97;
-      colours[i * 3 + 1] = shade * 0.985;
-      colours[i * 3 + 2] = 1;
+      const shade = 0.91 + 0.06 * (lump * 0.5 + 0.5) + grain * 0.022;
+      colours[i * 3] = shade * 0.93;
+      colours[i * 3 + 1] = shade * 0.975;
+      colours[i * 3 + 2] = 0.99;
     }
     ballGeo.setAttribute('color', new THREE.BufferAttribute(colours, 3));
     ballGeo.computeVertexNormals();
-    const ballMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, emissive: 0x0a1420 });
+    const ballMat = new THREE.MeshPhongMaterial({
+      color: 0xffffff, vertexColors: true, emissive: 0x122639, specular: 0x385b72, shininess: 21,
+    });
     this._ball = new THREE.Mesh(ballGeo, ballMat);
     this._ball.frustumCulled = false;
     this.scene.add(this._ball);
@@ -234,16 +252,64 @@ export class Renderer {
   setReducedMotion(on: boolean): void {
     this._reducedMotion = on;
     this.effects.setReducedMotion(on);
+    if (on) {
+      this._nudge.set(0, 0, 0);
+      this._stepEase = 1;
+      this._fovKick = 0;
+    }
+  }
+
+  setDaylight(preset: Daylight): void {
+    if (this._daylight === preset) return;
+    this._daylight = preset;
+    this._sky.apply(preset, this.scene.fog as THREE.Fog, this.hemi, this.sun);
+    this.scene.background = (this.scene.fog as THREE.Fog).color;
+    this.effects.setWind(preset === 'rose' ? 0.33 : preset === 'moon' ? 1.08 : 0.72);
+  }
+
+  setEffectsLevel(level: EffectsLevel): void {
+    if (this._effectsLevel === level) return;
+    this._effectsLevel = level;
+    this._fpsFrames = 0;
+    this._fpsTime = 0;
+    this._fastWindows = 0;
+    if (level !== 'auto') this._applyTier(level === 'high' ? 0 : 2);
   }
 
   resize(width: number, height: number, devicePixelRatio: number): void {
-    const pr = Math.min(devicePixelRatio, 1.5) * (TIER_SCALE[this._tier] as number);
+    width = this._viewportWidth = Math.max(1, width);
+    height = this._viewportHeight = Math.max(1, height);
+    this._devicePixelRatio = devicePixelRatio;
+    const pr = Math.min(devicePixelRatio, 1.5) * TIER_SCALE[this._tier]!;
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(width, height);
     this.camera.aspect = width / height;
     this._solveFov(DIST_MAX, width / height);
     this._baseFov = this.camera.fov;
     this.camera.updateProjectionMatrix();
+  }
+
+  private _applyTier(tier: number): void {
+    if (tier === this._tier) return;
+    this._tier = tier;
+    this.effects.setBudget(TIER_PARTICLES[tier]!);
+    this.resize(this._viewportWidth, this._viewportHeight, this._devicePixelRatio);
+  }
+
+  private _measureFrame(dt: number): void {
+    if (this._effectsLevel !== 'auto' || dt <= 0 || dt > 0.4) return;
+    this._fpsTime += dt;
+    this._fpsFrames++;
+    if (this._fpsTime < 2.25) return;
+    const fps = this._fpsFrames / this._fpsTime;
+    this._fpsTime = 0;
+    this._fpsFrames = 0;
+    this._fastWindows = fps > 56 ? this._fastWindows + 1 : 0;
+    if (fps < 35 && this._tier < 2) this._applyTier(this._tier + 1);
+    if (this._fastWindows >= 3 && this._tier > 0) {
+      this._fastWindows = 0;
+      this._applyTier(this._tier - 1);
+    }
   }
 
   private _solveFov(dist: number, aspect: number): void {
@@ -263,8 +329,10 @@ export class Renderer {
 
     this._terrain = new Terrain(course);
     this._forest = new Forest(course);
+    this._dressing = makeCourseDressing(course);
     this.scene.add(this._forest.mesh);
     this.scene.add(this._terrain.mesh);
+    if (this._dressing) this.scene.add(this._dressing);
 
     // A little wooden starting board with two low rails; the ball waits at its front lip.
     const board = new THREE.BoxGeometry(0.5, 0.03, 0.9).translate(0, -0.005, 0.4);
@@ -297,16 +365,15 @@ export class Renderer {
     }
     this._shadowTreeIds = pines;
     this._shadowBallIdx = pines.length;
-    const shadowGeo = new THREE.CircleGeometry(0.5, 12);
+    const shadowGeo = new THREE.CircleGeometry(0.5, 20);
     shadowGeo.rotateX(-Math.PI / 2);
     this._shadows = new THREE.InstancedMesh(shadowGeo, this._shadowMat, pines.length + 1);
     const sm = new THREE.Matrix4();
-    const sq = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
     for (let i = 0; i < pines.length; i++) {
       const t = course.things[pines[i]!]!;
       const y = groundHeight(course, t.s, t.x);
       const ts = THINGS[t.kind].size;
-      sm.compose(new THREE.Vector3(t.x, y + 0.02, -t.s), sq, new THREE.Vector3(ts * 0.85, 1, ts * 0.85));
+      sm.compose(new THREE.Vector3(t.x, y + 0.026, -t.s), _q.identity(), new THREE.Vector3(ts * 1.75, 1, ts * 1.4));
       this._shadows.setMatrixAt(i, sm);
     }
     this._shadows.instanceMatrix.needsUpdate = true;
@@ -324,17 +391,32 @@ export class Renderer {
     this._snowSkip = false;
     this._snowDone = false;
     this._snowEarlier = [];
+    this._snowmanFrame.earlier = this._snowEarlier;
+    this._trailN = 0;
+    this._nudge.set(0, 0, 0);
+    this._stepEase = 1;
     this._snapCamera = true;
   }
 
   private _disposeCourse(): void {
-    this._terrain?.dispose();
+    if (this._terrain) {
+      this.scene.remove(this._terrain.mesh);
+      this._terrain.dispose();
+    }
     if (this._forest) {
       this.scene.remove(this._forest.mesh);
       this._forest.dispose();
       this._forest = null;
     }
     this._terrain = null;
+    if (this._dressing) {
+      this.scene.remove(this._dressing);
+      this._dressing.geometry.dispose();
+      this._dressing.material.dispose();
+      this._dressing = null;
+    }
+    this._snowman?.dispose();
+    this._snowman = null;
     if (this._ramp) {
       this.scene.remove(this._ramp);
       (this._ramp.geometry as THREE.BufferGeometry).dispose();
@@ -344,12 +426,14 @@ export class Renderer {
     for (const mesh of this._thingMesh.values()) {
       (mesh.geometry as THREE.BufferGeometry).dispose();
       this.scene.remove(mesh);
+      mesh.dispose();
     }
     this._thingMesh.clear();
     this._thingKit.clear();
     this._kindIds.clear();
     this.scene.remove(this._shadows);
     (this._shadows.geometry as THREE.BufferGeometry).dispose();
+    this._shadows.dispose();
     this._flights = [];
     this._flightMatched.clear();
   }
@@ -362,23 +446,23 @@ export class Renderer {
         case 'pickup': {
           const t = course.things[e.thingId]!;
           const kind = t.kind;
-          let match = -1;
-          for (let i = 0; i < run.attached.length; i++) {
-            if (run.attached[i]!.kind === kind && !this._flightMatched.has(`${kind}:${i}`)) { match = i; break; }
+          let attached: Attached | undefined;
+          for (let i = run.attached.length - 1; i >= 0; i--) {
+            const item = run.attached[i]!;
+            if (item.kind === kind && !this._flightMatched.has(item)) { attached = item; break; }
           }
-          if (match < 0) {
+          if (!attached) {
             const gy0 = groundHeight(course, t.s, t.x);
             this.effects.pickup(t.x, gy0 + THINGS[kind].size, -t.s, THINGS[kind].size);
             break;
           }
-          this._flightMatched.add(`${kind}:${match}`);
-          const a = run.attached[match]!;
+          this._flightMatched.add(attached);
           const kit = this._thingKit.get(kind)!;
           const from = new THREE.Vector3(t.x, groundHeight(course, t.s, t.x) + kit.restY * THINGS[kind].size, -t.s);
           const eulerQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(kit.euler[0], kit.euler[1], kit.euler[2]));
           const yawQ = new THREE.Quaternion().setFromAxisAngle(Y, t.rot);
           const slopeQ = kit.worldYaw ? yawQ.multiply(eulerQ) : eulerQ.multiply(yawQ);
-          this._flights.push({ thingId: e.thingId, kind, match, from, slopeQ, t: 0, dur: FLIGHT_DURATION, attached: a });
+          this._flights.push({ thingId: e.thingId, kind, from, slopeQ, t: 0, dur: FLIGHT_DURATION, attached });
           this.effects.pickup(from.x, from.y + THINGS[kind].size, from.z, THINGS[kind].size);
           break;
         }
@@ -401,7 +485,7 @@ export class Renderer {
         case 'step': {
           const gy = groundHeight(course, run.ball.s, run.ball.x);
           this.effects.step(run.ball.x, gy + run.ball.radius * 0.2, -run.ball.s, run.ball.radius);
-          this._stepEase = 1.35;
+          if (!this._reducedMotion) this._stepEase = 1.23;
           break;
         }
         case 'takeoff': {
@@ -435,6 +519,7 @@ export class Renderer {
 
   render(run: RunState, prev: BallState, alpha: number, dt: number): void {
     const course = this._course!;
+    this._measureFrame(dt);
     dt = Math.min(dt, 0.1);
     this._time += dt;
     this.cues.length = 0;
@@ -449,6 +534,11 @@ export class Renderer {
     const x = THREE.MathUtils.lerp(prev.x, run.ball.x, alpha);
     const air = THREE.MathUtils.lerp(prev.air, run.ball.air, alpha);
     const radius = THREE.MathUtils.lerp(prev.radius, run.ball.radius, alpha);
+    const section = Math.floor(s / 12) * 12;
+    const from = section - (run.phase === 'done' ? AHEAD_METRES : BEHIND_METRES);
+    const to = section + AHEAD_METRES + 12;
+    this._terrain!.setWindow(from, to);
+    this._forest!.setWindow(from, to);
     _qA.fromArray(prev.quat); _qB.fromArray(run.ball.quat);
     _q.copy(_qA).slerp(_qB, alpha);
 
@@ -460,20 +550,22 @@ export class Renderer {
 
     // ---- ball blob shadow ----
     const shadowFade = THREE.MathUtils.clamp(1 - air / 1.5, 0, 1);
-    const sd = radius * 1.5 * shadowFade;
-    _shadowPos.set(x, gy + 0.02, -s);
-    _shadowQuat.setFromAxisAngle(_xAxis, -Math.PI / 2);
-    _shadowScale.set(sd, 1, sd);
+    const sd = radius * 2.9 * shadowFade;
+    _shadowPos.set(x + radius * 0.12, gy + 0.032, -s + radius * 0.1);
+    const drop = groundHeight(course, s - 0.5, x) - groundHeight(course, s + 0.5, x);
+    _shadowQuat.setFromAxisAngle(_xAxis, -Math.atan(drop));
+    _shadowScale.set(sd, 1, sd * 0.86);
     _m.compose(_shadowPos, _shadowQuat, _shadowScale);
     this._shadows.setMatrixAt(this._shadowBallIdx, _m);
     this._shadows.instanceMatrix.needsUpdate = true;
 
     // ---- thing instances ----
-    this._updateThingInstances(run, radius, _q);
+    for (const flight of this._flights) flight.t += dt;
+    this._updateThingInstances(run, s, radius, _q);
 
     // ---- trail ----
-    if (run.phase === 'rolling') this._trailStep(x, -s, gy + 0.02, radius);
-    else this._trailN = 0;
+    if (run.phase === 'rolling' && !run.ball.airborne) this._trailStep(x, -s, gy + 0.028);
+    else if (run.phase !== 'rolling') this._trailN = 0;
     this._drawTrail(radius);
 
     // ---- snow spray, scoop rings, kit beacons ----
@@ -501,6 +593,7 @@ export class Renderer {
 
     // ---- camera ----
     this._updateCamera(run, s, x, by, radius, dt);
+    this._sky.mesh.position.copy(this.camera.position);
 
     const pixelScale = this.renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2));
     const camDist = THREE.MathUtils.clamp(radius * DIST_PER_RADIUS, DIST_MIN, DIST_MAX);
@@ -509,50 +602,65 @@ export class Renderer {
     this.renderer.render(this.scene, this.camera);
   }
 
-  private _updateThingInstances(run: RunState, radius: number, ballQuat: THREE.Quaternion): void {
+  private _updateThingInstances(run: RunState, s: number, radius: number, ballQuat: THREE.Quaternion): void {
     const course = this._course!;
+    // The reveal camera looks uphill, so keep its back half of the fog volume populated.
+    const from = s - (run.phase === 'done' ? AHEAD_METRES : BEHIND_METRES);
+    const to = s + AHEAD_METRES;
+    // _thingMatrix uses the scratch quaternion passed in here, so preserve the ball pose.
+    this._ballQ.copy(ballQuat);
+    const centerY = groundHeight(course, run.ball.s, run.ball.x) + run.ball.air + radius;
     for (const kind of THING_KINDS) {
       const mesh = this._thingMesh.get(kind)!;
       const kit = this._thingKit.get(kind)!;
       const ids = this._kindIds.get(kind)!;
       let count = 0;
-      for (const id of ids) {
-        if (run.taken[id] === 1 || this._flightById(id)) continue;
+      let lo = 0;
+      let hi = ids.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (course.things[ids[mid]!]!.s < from) lo = mid + 1;
+        else hi = mid;
+      }
+      for (let i = lo; i < ids.length; i++) {
+        const id = ids[i]!;
         const t = course.things[id]!;
+        if (t.s > to) break;
+        if (run.taken[id] === 1 || this._flightById(id)) continue;
         this._thingMatrix(kind, kit, t, groundHeight(course, t.s, t.x));
         mesh.setMatrixAt(count, _m);
         count++;
       }
       for (const f of this._flights) {
         if (f.kind !== kind) continue;
-        const p = THREE.MathUtils.clamp(f.t / f.dur, 0, 1);
-        const to = this._attachPosition(f.attached, run.ball, radius, course);
-        _v.copy(f.from).lerp(to, p);
+        if (f.t >= f.dur) {
+          this._flightMatched.delete(f.attached);
+          continue;
+        }
+        const progress = f.t / f.dur;
+        const p = 1 - Math.pow(1 - progress, 3);
+        const target = this._attachPosition(f.attached, run.ball, radius, centerY);
+        _v.copy(f.from).lerp(target, p);
+        _v.y += Math.sin(progress * Math.PI) * Math.min(0.65, thingSize(kind) * 1.7);
         _qA.copy(f.slopeQ); _qB.copy(this._attachQuat(f.attached, run.ball));
         _q.copy(_qA).slerp(_qB, p);
-        _m.compose(_v, _q, this._thingScale(kind, kit, thingSize(kind)));
+        _m.compose(_v, _q, this._thingScale(kit, thingSize(kind)));
         mesh.setMatrixAt(count, _m);
         count++;
-        if (p >= 1) {
-          this._flightMatched.delete(`${kind}:${f.match}`);
-          f.t = f.dur;
-        }
       }
       // Attached things stuck on the ball.
       for (let i = 0; i < run.attached.length; i++) {
         const a = run.attached[i]!;
-        if (a.kind !== kind || this._flightMatched.has(`${kind}:${i}`)) continue;
+        if (a.kind !== kind || this._flightMatched.has(a)) continue;
         if (radius > a.radiusAtPickup * SINK_RATIO) continue;
-        const worldDir = _worldDir.set(a.dir[0], a.dir[1], a.dir[2]).applyQuaternion(ballQuat);
+        const worldDir = _worldDir.set(a.dir[0], a.dir[1], a.dir[2]).applyQuaternion(this._ballQ);
         const sink = THREE.MathUtils.clamp(1 - (radius - a.radiusAtPickup) / (a.radiusAtPickup * (SINK_RATIO - 1)), 0, 1);
-        const centerY = groundHeight(course, run.ball.s, run.ball.x) + radius;
         _pos.set(run.ball.x, centerY, -run.ball.s);
         _pos.x += worldDir.x * radius * sink;
         _pos.y += worldDir.y * radius * sink;
         _pos.z += worldDir.z * radius * sink;
-        this._attachQ.copy(ballQuat);
         attachQuat(this._attachQ, Y, worldDir, a.spin);
-        _m.compose(_pos, this._attachQ, this._thingScale(kind, kit, thingSize(kind)));
+        _m.compose(_pos, this._attachQ, this._thingScale(kit, thingSize(kind)));
         mesh.setMatrixAt(count, _m);
         count++;
       }
@@ -561,7 +669,12 @@ export class Renderer {
       mesh.visible = count > 0;
     }
     // Remove finished flights.
-    this._flights = this._flights.filter((f) => f.t < f.dur);
+    let active = 0;
+    for (let i = 0; i < this._flights.length; i++) {
+      const flight = this._flights[i]!;
+      if (flight.t < flight.dur) this._flights[active++] = flight;
+    }
+    this._flights.length = active;
   }
 
   private _thingMatrix(kind: ThingKind, kit: ThingKit, t: PlacedThing, gy: number): void {
@@ -581,16 +694,14 @@ export class Renderer {
     _m.compose(_v, _q, _scaleV);
   }
 
-  private _thingScale(kind: ThingKind, kit: ThingKit, size: number): THREE.Vector3 {
+  private _thingScale(kit: ThingKit, size: number): THREE.Vector3 {
     return _scaleV.set(kit.scale3[0] * size, kit.scale3[1] * size, kit.scale3[2] * size);
   }
 
-  private _attachPosition(a: Attached, ball: BallState, radius: number, course: Course): THREE.Vector3 {
-    const gy = groundHeight(course, ball.s, ball.x);
-    const ballQ = this._ballQ.fromArray(ball.quat);
-    const dir = _worldDir.set(a.dir[0], a.dir[1], a.dir[2]).applyQuaternion(ballQ);
+  private _attachPosition(a: Attached, ball: BallState, radius: number, centerY: number): THREE.Vector3 {
+    const dir = _worldDir.set(a.dir[0], a.dir[1], a.dir[2]).applyQuaternion(this._ballQ);
     const sink = THREE.MathUtils.clamp(1 - (radius - a.radiusAtPickup) / (a.radiusAtPickup * (SINK_RATIO - 1)), 0, 1);
-    _attachPos.set(ball.x, gy + radius, -ball.s);
+    _attachPos.set(ball.x, centerY, -ball.s);
     _attachPos.x += dir.x * radius * sink;
     _attachPos.y += dir.y * radius * sink;
     _attachPos.z += dir.z * radius * sink;
@@ -608,7 +719,7 @@ export class Renderer {
     return false;
   }
 
-  private _trailStep(x: number, z: number, y: number, radius: number): void {
+  private _trailStep(x: number, z: number, y: number): void {
     if (this._trailN > 0) {
       const dx = x - this._trailX[this._trailN - 1]!;
       const dz = z - this._trailZ[this._trailN - 1]!;
@@ -637,14 +748,16 @@ export class Renderer {
       const dx = x1 - x0, dz = z1 - z0;
       const len = Math.sqrt(dx * dx + dz * dz);
       if (len < 0.05) continue;
-      const fade = 1 - i / Math.max(n - 2, 1);
+      // Never connect the snow groove across an airborne section.
+      if (len > 1.35) continue;
+      const fade = (i + 1) / (n - 1);
       const scaleW = w * fade * fade;
       if (scaleW <= 0) continue;
       const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, mz = (z0 + z1) / 2;
       const yaw = Math.atan2(dx, dz);
       _trailPos.set(mx, my, mz);
-      _trailQuat.setFromAxisAngle(Y, yaw);
-      _trailScale.set(len, 1, scaleW);
+      _trailQuat.setFromAxisAngle(Y, yaw).multiply(_q1.setFromAxisAngle(_xAxis, -Math.atan2(y1 - y0, len)));
+      _trailScale.set(scaleW, 1, len + 0.012);
       _m.compose(_trailPos, _trailQuat, _trailScale);
       mesh.setMatrixAt(count, _m);
       count++;
@@ -668,11 +781,11 @@ export class Renderer {
     let height: number;
     if (run.phase === 'ready') {
       this._snapCamera = true;
-      dist = 2.5;
-      height = 1.2;
+      dist = 2.7;
+      height = 1.08;
     } else {
       dist = THREE.MathUtils.clamp(radius * DIST_PER_RADIUS, DIST_MIN, DIST_MAX) * this._stepEase;
-      height = dist * 0.5 + 1.2 + radius * 0.5;
+      height = dist * 0.37 + 0.85 + radius * 0.4;
     }
 
     if (run.phase === 'done') {
@@ -682,8 +795,8 @@ export class Renderer {
       // the top part: look lower and stand further back.
       const tall = this.camera.aspect < 1;
       const back = tall ? 3.1 : 2.2;
-      const frameTarget = _v1.set(x, by + radius * 0.5 - (tall ? snowH * 1.05 : 0), -s);
-      const framePos = _v2.set(x, by + snowH * 1.1, -s - snowH * back);
+      const frameTarget = _v1.set(x, by + snowH * (tall ? -0.43 : 0.31), -s);
+      const framePos = _v2.set(x, by + snowH * 0.65, -s - snowH * back);
       const ease = THREE.MathUtils.clamp(progress * 0.6 + 0.4, 0, 1);
       const desired = framePos;
       if (this._snapCamera || this._camPos.distanceTo(desired) > 20) { this._camPos.copy(desired); this._snapCamera = false; }
@@ -697,6 +810,8 @@ export class Renderer {
       if (this._snapCamera || this._camPos.distanceTo(desired) > 20) { this._camPos.copy(desired); this._snapCamera = false; }
       else this._camPos.lerpVectors(this._camPos, desired, 1 - Math.pow(0.08, dt));
       this.camera.position.copy(this._camPos).add(this._nudge);
+      target.z -= Math.max(2.8, dist * 0.68);
+      target.y += Math.max(0.24, dist * 0.075);
       this.camera.lookAt(target);
       // A little wider at speed, so going fast feels fast.
       const kick = this._reducedMotion || run.phase !== 'rolling' ? 0
@@ -712,11 +827,18 @@ export class Renderer {
     if (this._snowEarlier.length === 0) this._buildEarlierSnowmen(x, s, radius);
     const baseY = gy + air + radius;
     // The sim's clock stops in 'done', so the assembly runs on its own frame clock.
-    const progress = this._snowSkip ? ASSEMBLY_END : Math.min(ASSEMBLY_END, (this._snowClock / ASSEMBLY_DURATION) * ASSEMBLY_END);
-    const frame: SnowmanFrame = {
-      baseX: x, baseY, baseZ: -s, baseR: radius, kit: run.kit, hatStyle: this._course!.hatStyle,
-      earlier: this._snowEarlier, progress, done: true,
-    };
+    const progress = this._snowSkip || this._reducedMotion ? ASSEMBLY_END
+      : Math.min(ASSEMBLY_END, (this._snowClock / ASSEMBLY_DURATION) * ASSEMBLY_END);
+    const frame = this._snowmanFrame;
+    frame.baseX = x;
+    frame.baseY = baseY;
+    frame.baseZ = -s;
+    frame.baseR = radius;
+    frame.kit = run.kit;
+    frame.hatStyle = this._course!.hatStyle;
+    frame.earlier = this._snowEarlier;
+    frame.progress = progress;
+    frame.done = true;
     this._snowman.update(frame);
     this._assemblyCues(run, progress, x, baseY, -s, radius);
     this._snowDone = progress >= ASSEMBLY_END;
@@ -844,18 +966,32 @@ export class Renderer {
   private _contextRestored(): void { this.rebuild(); }
 
   rebuild(): void {
-    const ctx = this.canvas.getContext('webgl');
-    if (!ctx) return;
-    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, context: ctx, antialias: this._antialias, alpha: false });
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    // Three reuploads live resources after a restored context. Keep the same renderer and run.
+    if (this.renderer.getContext().isContextLost()) {
+      this.renderer.forceContextRestore();
+      return;
+    }
     this.resize(this.canvas.clientWidth, this.canvas.clientHeight, window.devicePixelRatio);
-    if (this._course) this.setCourse(this._course, this._meadow);
+    this._snapCamera = true;
   }
 
   dispose(): void {
     this.canvas.removeEventListener('webglcontextlost', this._onLostCtx);
     this.canvas.removeEventListener('webglcontextrestored', this._onRestore);
     this._disposeCourse();
+    this._sky.dispose();
+    this.effects.dispose();
+    this._ball.geometry.dispose();
+    (this._ball.material as THREE.Material).dispose();
+    this._trailMesh.geometry.dispose();
+    (this._trailMesh.material as THREE.Material).dispose();
+    this._trailMesh.dispose();
+    this._rings.geometry.dispose();
+    this._rings.dispose();
+    this._ringMat.dispose();
+    this._thingMat.dispose();
+    this._shadowMat.map?.dispose();
+    this._shadowMat.dispose();
     this.renderer.dispose();
   }
 
@@ -875,15 +1011,4 @@ function attachQuat(out: THREE.Quaternion, up: THREE.Vector3, dir: THREE.Vector3
 }
 
 function thingSize(kind: ThingKind): number { return THINGS[kind].size; }
-
-function thingRestY(kind: ThingKind): number {
-  // vertical rest offset: centre sits at surface + restY × size
-  const rest: Record<ThingKind, number> = {
-    pinecone: 1.15, acorn: 0.8, twig: 0.12, mitten: 0.55, stone: 1,
-    log: 0.5, bucket: 0.36, sled: 0.58, crate: 0.5, hay: 0.35,
-    post: 1.2, bench: 0.64, bush: 0.6, sapling: 1.8, rock: 1, pine: 1.9,
-    carrot: 0.9, sticks: 0.1, scarf: 0.16, hat: 0.75, buttons: 0.45,
-  };
-  return rest[kind];
-}
 

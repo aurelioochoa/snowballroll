@@ -1,0 +1,31 @@
+{
+  "name": "snowball-daily",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "engines": {
+    "node": ">=22.20.0"
+  },
+  "scripts": {
+    "build": "npm run typecheck && vite build",
+    "test": "vitest run",
+    "preview": "vite preview",
+    "playtest": "devvit playtest",
+    "upload": "devvit upload",
+    "typecheck": "tsc -p tsconfig.client.json && tsc -p tsconfig.server.json"
+  },
+  "dependencies": {
+    "@devvit/start": "0.15.6",
+    "@devvit/web": "0.15.6",
+    "@hono/node-server": "2.1.6",
+    "hono": "4.13.22"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.17",
+    "devvit": "0.15.6",
+    "typescript": "5.9.3",
+    "vite": "8.2.2",
+    "vitest": "4.1.11"
+  }
+}

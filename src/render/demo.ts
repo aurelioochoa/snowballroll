@@ -11,6 +11,11 @@ const view = params.get('view');
 const course = makeDemoCourse();
 const meadow = makeDemoMeadow();
 const renderer = new Renderer(canvas);
+const light = params.get('light');
+const effects = params.get('effects');
+if (light === 'alpine' || light === 'rose' || light === 'moon') renderer.setDaylight(light);
+if (effects === 'low' || effects === 'high') renderer.setEffectsLevel(effects);
+renderer.setReducedMotion(params.get('reduced') === '1');
 
 function resize(): void {
   renderer.resize(canvas.clientWidth, canvas.clientHeight, window.devicePixelRatio);

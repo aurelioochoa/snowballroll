@@ -6,6 +6,16 @@ pinecone it scoops up, and at the bottom it becomes your snowman. How big can yo
 A first-party game for [KidtopiaPlay](https://kidtopiaplay.com), ages 5–10. The approved
 design is [docs/DESIGN.md](docs/DESIGN.md).
 
+## Snowball Roll Daily
+
+The daily run gives everyone the same course for each UTC date. Its light and bonus goal rotate.
+Retry it as often as you like, earn a badge for meeting the target, keep a local streak, and share
+your snowman's height and gear. Free roll generates a fresh slope and supports Gentle mode.
+
+The [Reddit edition](devvit/README.md) adds scheduled interactive posts, a community leaderboard,
+and Reddit's share sheet. Players choose whether to post a score. The server checks the result by
+replaying the steering inputs through the same fixed-step simulation.
+
 ## How it plays
 
 - The start screen shows how to play in four pictures; any key, a tap or **Let's roll!** starts.
@@ -19,7 +29,9 @@ design is [docs/DESIGN.md](docs/DESIGN.md).
 - Five **snowman kit** pieces (in **gold rings**, with rising sparkles) hide on every course: carrot, sticks, scarf, a hat (one of four
   styles) and buttons. There is no game over: every run ends in the meadow, where the
   snowball becomes a snowman wearing what you found, beside the last six you built.
-- **P / Esc** pause, **M** mute. Settings: sound, music, less motion, Gentle mode.
+- **P / Esc** pause, **M** mute. Settings include separate music and effects levels, visual effects
+  quality, less motion, and Gentle mode for Free roll. You can open them from the launch screen,
+  during a pause, or after a run.
 
 Eight languages (en, es, de, pt, fr, no, ko, zh), chosen from the site's
 `localStorage['kidtopia:lang']`, then the browser. The play screen names size steps, kit pieces and course parts in short toasts, each with an icon; it still plays with every string blanked (`?blank=1`).
@@ -38,10 +50,12 @@ npm run smoke      # after a build: plays dist/ headlessly with keys and touch, 
 
 ```
 src/sim/      deterministic simulation (no DOM, no Three.js): ball, run, course generator, bots
+src/daily.ts UTC challenge rules and authoritative replay
 src/data/     the chunk library the course is built from (the authored opening is INTRO)
 src/render/   Three.js renderer: terrain, forest, things, ball, snowman, effects, camera
 src/ui/       DOM overlays and input; src/main.ts is the fixed-step game loop
 src/audio/    Web Audio synthesis; src/i18n/ eight strings tables; src/save/ localStorage
+devvit/       Reddit client and server, with a separate build
 ```
 
 Zero asset files: every mesh is built from Three.js primitives, every icon is inline SVG,

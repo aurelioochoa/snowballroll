@@ -17,6 +17,7 @@ const SNOWFLAKES = 520;
 export const SHAPE_DISC = 0;
 export const SHAPE_GLINT = 1;
 export const SHAPE_CONFETTI = 2;
+const SHAPE_CRYSTAL = 3;
 
 const CONFETTI_COLOURS: readonly (readonly [number, number, number])[] = [
   [1, 0.36, 0.36], [1, 0.78, 0.2], [0.3, 0.8, 1], [0.45, 0.9, 0.5], [0.85, 0.5, 1], [1, 0.55, 0.8],
@@ -34,6 +35,8 @@ uniform vec3 uCenter;
 uniform vec3 uBox;
 uniform float uFall;
 uniform float uSize;
+uniform float uWind;
+uniform float uTwinkle;
 varying vec3 vColor;
 varying float vAlpha;
 varying float vShape;
@@ -45,14 +48,14 @@ void main() {
 #ifdef SNOWFALL
   float k = fract(aPhase * 7.13);
   p.y -= uTime * uFall * (0.7 + 0.6 * k);
-  p.x += sin(uTime * 0.8 + aPhase * 6.283) * 0.6;
+  p.x += uTime * uWind * (0.6 + 0.7 * k) + sin(uTime * 0.8 + aPhase * 6.283) * 0.75;
   p.z += cos(uTime * 0.6 + aPhase * 4.0) * 0.4;
   p = mod(p - uCenter + uBox * 0.5, uBox) - uBox * 0.5 + uCenter;
-  size = uSize * (0.6 + 0.8 * fract(aPhase * 3.7));
-  alpha = 0.9;
+  size = uSize * (0.48 + 0.95 * fract(aPhase * 3.7));
+  alpha = 0.35 + 0.52 * k;
 #endif
 #ifdef TWINKLE
-  float tw = abs(sin(uTime * 1.7 + aPhase * 37.0));
+  float tw = abs(sin(uTime * 1.15 * uTwinkle + aPhase * 37.0));
   size *= 0.25 + 0.95 * tw * tw * tw;
 #endif
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
@@ -82,18 +85,23 @@ void main() {
   float a;
   vec3 col = vColor;
   if (vShape < 0.5) {
-    a = smoothstep(0.5, 0.12, r);
+    a = 1.0 - smoothstep(0.1, 0.5, r);
   } else if (vShape < 1.5) {
-    float core = smoothstep(0.22, 0.0, r);
-    float rx = smoothstep(0.08, 0.0, abs(p.y)) * smoothstep(0.5, 0.04, abs(p.x));
-    float ry = smoothstep(0.08, 0.0, abs(p.x)) * smoothstep(0.5, 0.04, abs(p.y));
+    float core = 1.0 - smoothstep(0.0, 0.22, r);
+    float rx = (1.0 - smoothstep(0.0, 0.08, abs(p.y))) * (1.0 - smoothstep(0.04, 0.5, abs(p.x)));
+    float ry = (1.0 - smoothstep(0.0, 0.08, abs(p.x))) * (1.0 - smoothstep(0.04, 0.5, abs(p.y)));
     a = max(core, max(rx, ry));
     col = mix(col, vec3(1.0), core * 0.7);
-  } else {
+  } else if (vShape < 2.99) {
     float ang = fract(vShape) * 6.2832;
     float c = cos(ang), s = sin(ang);
     vec2 q = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
     a = 1.0 - smoothstep(0.3, 0.36, max(abs(q.x), abs(q.y) * 1.9));
+  } else {
+    vec2 edge = abs(p);
+    float hex = max(edge.x, edge.y * 0.87 + edge.x * 0.5);
+    a = 1.0 - smoothstep(0.32, 0.44, hex);
+    col = mix(col * 0.63, vec3(0.94, 0.98, 1.0), 1.0 - smoothstep(0.12, 0.44, hex));
   }
   a *= vAlpha * (1.0 - smoothstep(uFogNear, uFogFar, vDepth));
   if (a < 0.01) discard;
@@ -124,6 +132,8 @@ export class Effects {
     uBox: { value: new THREE.Vector3(36, 22, 46) },
     uFall: { value: 1.6 },
     uSize: { value: 0.07 },
+    uWind: { value: 0.72 },
+    uTwinkle: { value: 1 },
     uFogNear: { value: 40 },
     uFogFar: { value: 240 },
   };
@@ -148,6 +158,8 @@ export class Effects {
 
   private _trailDebt = 0;
   private _reduced = false;
+  private _budget = 1;
+  private _ambientCount = 0;
   private _celebrate = 0;
   private _celebrateBig = false;
   private readonly _celebrateAt = new THREE.Vector3();
@@ -219,6 +231,18 @@ export class Effects {
   setReducedMotion(on: boolean): void {
     this._reduced = on;
     this.snowfall.visible = !on;
+    this._uniforms.uTwinkle.value = on ? 0 : 1;
+    if (on) this._celebrate = 0;
+  }
+
+  setBudget(budget: number): void {
+    this._budget = budget;
+    this.snowfall.geometry.setDrawRange(0, Math.round(SNOWFLAKES * budget));
+    this.glitter.geometry.setDrawRange(0, Math.round(this._ambientCount * budget));
+  }
+
+  setWind(speed: number): void {
+    this._uniforms.uWind.value = speed;
   }
 
   setFog(near: number, far: number): void {
@@ -252,13 +276,15 @@ export class Effects {
       n++;
     }
     attr.needsUpdate = true;
-    this.glitter.geometry.setDrawRange(0, n);
+    this._ambientCount = n;
+    this.setBudget(this._budget);
     // Clear the pools for a fresh course.
     this._alpha.fill(0);
     this._size.fill(0);
     for (let i = 0; i < MAX_PARTICLES; i++) this._st[i * 8 + 1] = 0;
     for (let i = 0; i < MAX_CHUNKS; i++) this._chSt[i * 5 + 4] = 0;
     this._celebrate = 0;
+    this._trailDebt = 0;
   }
 
   /** One particle. Velocities in m/s; gravity in m/s² (negative floats up); drag per second. */
@@ -288,7 +314,7 @@ export class Effects {
   }
 
   private _n(count: number): number {
-    return this._reduced ? Math.max(1, Math.round(count * 0.4)) : count;
+    return Math.max(1, Math.round(count * this._budget * (this._reduced ? 0.3 : 1)));
   }
 
   /**
@@ -300,7 +326,7 @@ export class Effects {
     let rate = base * THREE.MathUtils.clamp(speed / 10, 0.4, 1.7);
     const carve = Math.abs(lateral);
     if (carve > 2.2) rate += 22 * Math.min(1, (carve - 2.2) / 2.5);
-    if (this._reduced) rate *= 0.4;
+    rate *= this._budget * (this._reduced ? 0.3 : 1);
     this._trailDebt += rate * dt;
     const sz = 0.05 + radius * 0.24;
     while (this._trailDebt >= 1) {
@@ -315,7 +341,7 @@ export class Effects {
       if (glint) {
         const ice = surface === 'ice';
         this.spawn(px, groundY + 0.05, pz, vx * 0.6, vy * 0.8, vz, 0.5 + Math.random() * 0.3, sz * 0.9,
-          ice ? 0.7 : 1, ice ? 0.93 : 0.95, ice ? 1 : 0.75, SHAPE_GLINT, 6, 1.2);
+          ice ? 0.66 : 1, ice ? 0.92 : 0.95, ice ? 1 : 0.75, ice ? SHAPE_CRYSTAL : SHAPE_GLINT, 6, 1.2);
       } else {
         // A touch of blue, or the spray vanishes against bright white powder.
         const shade = 0.8 + Math.random() * 0.12;
@@ -405,6 +431,10 @@ export class Effects {
       this.spawn(x + Math.cos(a) * radius, y + 0.05, z + Math.sin(a) * radius, Math.cos(a) * sp, 1.2 + Math.random() * 1.4, Math.sin(a) * sp,
         0.5 + Math.random() * 0.3, (0.1 + radius * 0.25) * (0.8 + Math.random() * 0.5), 0.93, 0.97, 1, SHAPE_DISC, 7, 2.5, 1);
     }
+    if (!this._reduced) {
+      this.ring(x, y + 0.08, z, radius * 0.75, k * 3.2, this._n(16), 0.77, 0.93, 1, k * 0.12);
+      this.spawnChunks(x, y + 0.1, z, this._n(8), Math.min(0.66, radius));
+    }
   }
 
   /** Take-off: a puff under the ball. */
@@ -428,7 +458,7 @@ export class Effects {
 
   /** A gentle stream of golden glints rising from a kit piece, so a kid's eye finds it. */
   beacon(x: number, y: number, z: number, scale: number, dt: number): void {
-    const rate = this._reduced ? 4 : 12;
+    const rate = (this._reduced ? 4 : 12) * this._budget;
     if (Math.random() > rate * dt) return;
     this.spawn(x + (Math.random() - 0.5) * 0.4 * scale, y + Math.random() * 0.2, z + (Math.random() - 0.5) * 0.4 * scale,
       (Math.random() - 0.5) * 0.3, 1 + Math.random() * 0.8, (Math.random() - 0.5) * 0.3,
@@ -452,6 +482,7 @@ export class Effects {
 
   /** Confetti fountains either side of the finished snowman for a few seconds. */
   celebrate(x: number, y: number, z: number, height: number, big: boolean): void {
+    if (this._reduced) return;
     this._celebrate = big ? 3.2 : 2.2;
     this._celebrateBig = big;
     this._celebrateAt.set(x, y, z);
@@ -504,6 +535,7 @@ export class Effects {
     const pos = this._pos;
     const vel = this._vel;
     const st = this._st;
+    let drawCount = 0;
     for (let i = 0; i < MAX_PARTICLES; i++) {
       const b = i * 8;
       const life = st[b + 1]!;
@@ -515,6 +547,7 @@ export class Effects {
         this._size[i] = 0;
         continue;
       }
+      drawCount = i + 1;
       st[b] = age;
       const t = age / life;
       const k = i * 3;
@@ -536,30 +569,27 @@ export class Effects {
       }
     }
     const geo = this.sparkles.geometry;
-    (geo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
-    (geo.getAttribute('aColor') as THREE.BufferAttribute).needsUpdate = true;
-    (geo.getAttribute('aSize') as THREE.BufferAttribute).needsUpdate = true;
-    (geo.getAttribute('aAlpha') as THREE.BufferAttribute).needsUpdate = true;
-    (geo.getAttribute('aShape') as THREE.BufferAttribute).needsUpdate = true;
+    geo.setDrawRange(0, drawCount);
+    this.sparkles.visible = drawCount > 0;
+    if (drawCount > 0) {
+      (geo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+      (geo.getAttribute('aColor') as THREE.BufferAttribute).needsUpdate = true;
+      (geo.getAttribute('aSize') as THREE.BufferAttribute).needsUpdate = true;
+      (geo.getAttribute('aAlpha') as THREE.BufferAttribute).needsUpdate = true;
+      (geo.getAttribute('aShape') as THREE.BufferAttribute).needsUpdate = true;
+    }
 
     // Chunks tumble, fall and shrink away.
     let alive = 0;
     for (let c = 0; c < MAX_CHUNKS; c++) {
       const s = c * 5;
       const life = this._chSt[s + 4]!;
-      if (life <= 0) {
-        this._m.makeScale(0, 0, 0);
-        this.planes.setMatrixAt(c, this._m);
-        continue;
-      }
+      if (life <= 0) continue;
       const age = this._chSt[s + 2]! + dt;
       if (age >= life) {
         this._chSt[s + 4] = 0;
-        this._m.makeScale(0, 0, 0);
-        this.planes.setMatrixAt(c, this._m);
         continue;
       }
-      alive++;
       this._chSt[s + 2] = age;
       const k = c * 3;
       this._chVel[k + 1] = this._chVel[k + 1]! - 13 * dt;
@@ -575,15 +605,16 @@ export class Effects {
       this._v.set(this._chPos[k]!, this._chPos[k + 1]!, this._chPos[k + 2]!);
       this._s.set(size, size * 0.8, size);
       this._m.compose(this._v, this._q, this._s);
-      this.planes.setMatrixAt(c, this._m);
+      this.planes.setMatrixAt(alive++, this._m);
     }
-    this.planes.count = alive > 0 ? MAX_CHUNKS : 0;
-    this.planes.instanceMatrix.needsUpdate = true;
+    this.planes.count = alive;
+    this.planes.visible = alive > 0;
+    if (alive > 0) this.planes.instanceMatrix.needsUpdate = true;
   }
 
   private _celebrateStep(dt: number): void {
     this._celebrate -= dt;
-    const rate = (this._celebrateBig ? 90 : 55) * (this._reduced ? 0.35 : 1);
+    const rate = (this._celebrateBig ? 90 : 55) * this._budget;
     this._celebrateDebt += rate * dt;
     const h = this._celebrateH;
     const at = this._celebrateAt;
@@ -609,6 +640,7 @@ export class Effects {
       (obj.material as THREE.Material).dispose();
     }
     this.planes.geometry.dispose();
+    this.planes.dispose();
     (this.planes.material as THREE.Material).dispose();
   }
 }

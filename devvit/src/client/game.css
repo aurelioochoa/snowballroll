@@ -1,0 +1,27 @@
+.boot {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+  color: #f4f8f8;
+  background: #132c39;
+  text-align: center;
+  font: 1rem/1.45 system-ui, sans-serif;
+}
+.boot[hidden], .boot [hidden] { display: none; }
+.boot h1 { margin: 0; font-size: clamp(2rem, 9vw, 3.8rem); letter-spacing: -.055em; }
+.boot p { margin: .5rem 0 0; }
+.boot button {
+  margin-top: 1rem;
+  min-height: 2.75rem;
+  padding: .5rem 1rem;
+  border: 0;
+  border-radius: .5rem;
+  color: #132c39;
+  background: #e5c996;
+  font: inherit;
+  font-weight: 700;
+}
+.boot button:focus-visible { outline: 2px solid #fff; outline-offset: 4px; }

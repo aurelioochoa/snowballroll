@@ -67,12 +67,12 @@ export function t(key: StringKey, params?: Record<string, string | number>): str
 /** Alias kept for callers familiar with the sibling game's API. */
 export const translate = t;
 
-export function formatHeight(metres: number): string {
+export function formatHeight(metres: number, maximumFractionDigits = 1): string {
   try {
     return new Intl.NumberFormat(current === 'no' ? 'nb' : current, {
       style: 'unit',
       unit: 'meter',
-      maximumFractionDigits: 1,
+      maximumFractionDigits,
     }).format(metres);
   } catch {
     return String(metres);

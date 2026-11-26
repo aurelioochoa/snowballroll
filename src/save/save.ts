@@ -5,6 +5,16 @@
 
 import { HAT_STYLES, KIT_PIECES, type HatStyle, type KitSet, type SnowmanRecord } from '../sim/types.js';
 import { MEADOW_SIZE } from '../sim/constants.js';
+import { isDailyDay, shiftDay } from '../day.js';
+
+export type EffectsLevel = 'auto' | 'low' | 'high';
+
+export interface DailyRecord {
+  heightCm: number;
+  kitMask: number;
+  attempts: number;
+  badge: boolean;
+}
 
 export const SAVE_KEY = 'snowballroll:save';
 
@@ -17,6 +27,10 @@ export interface Save {
   music: boolean;
   reducedMotion: boolean | null;
   gentle: boolean;
+  effects?: EffectsLevel;
+  sfxLevel?: number;
+  musicLevel?: number;
+  daily?: Record<string, DailyRecord>;
   /** Unknown fields read from a newer save, preserved on write. */
   extras?: Record<string, unknown>;
 }
@@ -69,7 +83,30 @@ function rescueBest(raw: string): SnowmanRecord | null {
   }
 }
 
-const KNOWN_FIELDS = new Set(['v', 'best', 'meadow', 'hatsFound', 'muted', 'music', 'reducedMotion', 'gentle']);
+const KNOWN_FIELDS = new Set([
+  'v', 'best', 'meadow', 'hatsFound', 'muted', 'music', 'reducedMotion', 'gentle',
+  'effects', 'sfxLevel', 'musicLevel', 'daily',
+]);
+const DAILY_HISTORY_LIMIT = 62;
+
+function isLevel(value: unknown): value is number {
+  return typeof value === 'number' && value >= 0 && value <= 1;
+}
+
+function isDailyRecord(value: unknown): value is DailyRecord {
+  if (typeof value !== 'object' || value === null) return false;
+  const { heightCm, kitMask, attempts, badge } = value as DailyRecord;
+  return Number.isSafeInteger(heightCm) && heightCm >= 0 && heightCm <= 10_000
+    && Number.isSafeInteger(kitMask) && kitMask >= 0 && kitMask <= 31
+    && Number.isSafeInteger(attempts) && attempts > 0 && typeof badge === 'boolean';
+}
+
+function dailyHistory(records: Record<string, unknown>): Record<string, DailyRecord> {
+  return Object.fromEntries(Object.entries(records)
+    .filter((entry): entry is [string, DailyRecord] => isDailyDay(entry[0]) && isDailyRecord(entry[1]))
+    .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
+    .slice(-DAILY_HISTORY_LIMIT));
+}
 
 function parseRaw(raw: string | null): Save {
   const save = defaultSave();
@@ -103,6 +140,12 @@ function parseRaw(raw: string | null): Save {
   if (record.reducedMotion === null) save.reducedMotion = null;
   else if (typeof record.reducedMotion === 'boolean') save.reducedMotion = record.reducedMotion;
   if (typeof record.gentle === 'boolean') save.gentle = record.gentle;
+  if (record.effects === 'auto' || record.effects === 'low' || record.effects === 'high') save.effects = record.effects;
+  if (isLevel(record.sfxLevel)) save.sfxLevel = record.sfxLevel;
+  if (isLevel(record.musicLevel)) save.musicLevel = record.musicLevel;
+  if (typeof record.daily === 'object' && record.daily !== null && !Array.isArray(record.daily)) {
+    save.daily = dailyHistory(record.daily as Record<string, unknown>);
+  }
 
   const extras: Record<string, unknown> = {};
   let hasExtras = false;
@@ -150,17 +193,29 @@ export function recordSnowman(save: Save, record: SnowmanRecord): { save: Save; 
       ? [...save.hatsFound, hat]
       : [...save.hatsFound];
   const next: Save = {
-    v: 1,
+    ...save,
     best: newBest ? record : save.best,
     meadow: [...save.meadow, record].slice(-MEADOW_SIZE),
     hatsFound,
-    muted: save.muted,
-    music: save.music,
-    reducedMotion: save.reducedMotion,
-    gentle: save.gentle,
-    extras: save.extras,
   };
   return { save: next, newBest };
+}
+
+export function recordDaily(save: Save, day: string, heightCm: number, kitMask: number, badge: boolean): Save {
+  const previous = save.daily?.[day];
+  const best = !previous || heightCm > previous.heightCm ? { heightCm, kitMask } : previous;
+  const record = { ...best, attempts: (previous?.attempts ?? 0) + 1, badge: !!previous?.badge || badge };
+  return { ...save, daily: dailyHistory({ ...save.daily, [day]: record }) };
+}
+
+export function dailyStreak(save: Save, today: string): number {
+  let day = save.daily?.[today] ? today : shiftDay(today, -1);
+  let streak = 0;
+  while (save.daily?.[day]) {
+    streak++;
+    day = shiftDay(day, -1);
+  }
+  return streak;
 }
 
 export function kitToBits(kit: KitSet): number {

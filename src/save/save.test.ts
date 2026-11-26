@@ -5,9 +5,11 @@ import { KIT_PIECES } from '../sim/types.js';
 import {
   SAVE_KEY,
   bitsToKit,
+  dailyStreak,
   defaultSave,
   kitToBits,
   loadSave,
+  recordDaily,
   recordSnowman,
   writeSave,
   type Save,
@@ -53,6 +55,27 @@ describe('save defaults', () => {
       reducedMotion: null,
       gentle: false,
     });
+  });
+});
+
+describe('daily history and presentation settings', () => {
+  it('keeps the highest result and an earned badge across subsequent attempts', () => {
+    const first = recordDaily(defaultSave(), '2026-11-25', 490, 7, false);
+    const second = recordDaily(first, '2026-11-26', 530, 3, false);
+    const third = recordDaily(second, '2026-11-26', 520, 31, true);
+    expect(third.daily?.['2026-11-26']).toEqual({ heightCm: 530, kitMask: 3, badge: true, attempts: 2 });
+    expect(dailyStreak(third, '2026-11-26')).toBe(2);
+    expect(dailyStreak(third, '2026-11-27')).toBe(2);
+    expect(dailyStreak(third, '2026-11-28')).toBe(0);
+  });
+
+  it('persists settings and daily records when a snowman is added', () => {
+    const storage = makeStorage();
+    const previous: Save = { ...defaultSave(), effects: 'low', sfxLevel: 0, musicLevel: 0.7 };
+    const withDaily = recordDaily(previous, '2026-11-26', 370, 0, false);
+    const { save } = recordSnowman(withDaily, rec(3.7));
+    writeSave(save, storage);
+    expect(loadSave(storage)).toMatchObject({ effects: 'low', sfxLevel: 0, musicLevel: 0.7, daily: withDaily.daily });
   });
 });
 
