@@ -78,12 +78,17 @@ app.post('/internal/menu/create-daily', async (c) => {
   return c.json<UiResponse>({ navigateTo: post.url });
 });
 
-app.post('/internal/scheduler/post-daily', async (c) => {
-  const subreddit = context.subredditName;
-  if (!subreddit) return c.json({ error: 'A community installation is required.' }, 400);
-  await createDailyPost(subreddit);
-  return c.body(null, 204);
-});
+// The scheduler posts at midnight UTC. Install and upgrade post right away so a new community
+// has today's challenge without waiting for midnight. createDailyPost reuses an existing post.
+for (const path of ['/internal/scheduler/post-daily', '/internal/triggers/app-installed', '/internal/triggers/app-upgraded']) {
+  app.post(path, async (c) => {
+    const subreddit = context.subredditName;
+    if (!subreddit) return c.json({ error: 'A community installation is required.' }, 400);
+    const postId = await createDailyPost(subreddit);
+    // Devvit expects a JSON body from internal endpoints.
+    return c.json({ postId });
+  });
+}
 
 app.onError((error, c) => {
   console.error(`Snowball Roll ${c.req.method} ${c.req.path}:`, error);

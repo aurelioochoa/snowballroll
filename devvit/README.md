@@ -40,7 +40,7 @@ npx devvit login
 npm run upload
 ```
 
-Use the returned test subreddit, or install the uploaded app on a public subreddit you moderate with fewer than 200 members. From the subreddit menu choose **Create today's Snowball Roll challenge**. That action opens the existing post or creates one for today. The scheduler creates the next day’s challenge at midnight UTC. For the demo link, open that post from a logged-out browser and verify that the inline preview opens the expanded game. Play and save a run while signed in, then open the same post on a phone and test the touch controls.
+Use the returned test subreddit, or install the uploaded app on a public subreddit you moderate with fewer than 200 members. Installing or upgrading the app posts today’s challenge right away, and the scheduler creates the next day’s challenge at midnight UTC. From the subreddit menu, **Create today's Snowball Roll challenge** opens the existing post, or creates one if it is missing. For the demo link, open that post from a logged-out browser and verify that the inline preview opens the expanded game. Play and save a run while signed in, then open the same post on a phone and test the touch controls.
 
 The Devpost entry uses the app listing URL, the test subreddit URL, and the actual playable post URL. It includes this README and a short English description. The private upload is sufficient for the hackathon and can remain private during judging.
 

@@ -147,12 +147,24 @@ describe('daily post creation', () => {
 
   it('reuses the scheduled post when a moderator opens or creates the same day', async () => {
     const scheduled = await post('/internal/scheduler/post-daily', {});
-    expect(scheduled.status).toBe(204);
+    expect(await scheduled.json()).toEqual({ postId: 't3_ridge' });
     const manual = await post('/internal/menu/create-daily', { location: 'subreddit', targetId: 't5_ridge' });
     expect(await manual.json()).toEqual({ navigateTo: '/r/snowball-playtest/comments/ridge' });
     expect(platform.reddit.submitCustomPost).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       title: `Snowball Roll Daily · ${utcDay()}`,
       entry: 'default',
+      postData: { snowballDay: utcDay() },
+    }));
+  });
+
+  it('opens today’s challenge when a community installs or upgrades the app, without duplicating it', async () => {
+    const installed = await post('/internal/triggers/app-installed', { type: 'AppInstall' });
+    expect(await installed.json()).toEqual({ postId: 't3_ridge' });
+    const upgraded = await post('/internal/triggers/app-upgraded', { type: 'AppUpgrade' });
+    expect(await upgraded.json()).toEqual({ postId: 't3_ridge' });
+    expect(await (await post('/internal/scheduler/post-daily', {})).json()).toEqual({ postId: 't3_ridge' });
+    expect(platform.reddit.submitCustomPost).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      subredditName: 'snowball-playtest',
       postData: { snowballDay: utcDay() },
     }));
   });

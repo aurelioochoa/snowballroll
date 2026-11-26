@@ -35,6 +35,10 @@
       }
     ]
   },
+  "triggers": {
+    "onAppInstall": "/internal/triggers/app-installed",
+    "onAppUpgrade": "/internal/triggers/app-upgraded"
+  },
   "scheduler": {
     "tasks": {
       "post-daily": {
@@ -46,5 +50,8 @@
   "scripts": {
     "dev": "vite build --watch",
     "build": "npm run build"
+  },
+  "dev": {
+    "subreddit": "snowball_daily_dev"
   }
 }
